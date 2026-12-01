@@ -52,8 +52,12 @@ managed config's `Host *` block (`write_managed_ssh_config`):
   `yes` is preserved; only the unknown-key case is relaxed.
 - The no-managed-config path keeps `-o StrictHostKeyChecking=accept-new` on the
   CLI, where there is no file to carry the default.
-- Interactive authentication (`authentication_command_with_config`) already uses
-  `StrictHostKeyChecking=yes` with a TTY; it is unchanged.
+- Interactive authentication (`authentication_command_with_config`) no longer
+  forces `StrictHostKeyChecking=yes` on the CLI either: it rides the same
+  managed config, so the user's setting wins and the `accept-new` default
+  applies. This also fixes the recreated-codespace failure on herdr's own
+  interactive recovery path (the PR's original "interactive ssh works" evidence
+  covered a hand-typed `ssh`, not herdr's recovery command).
 
 Update the unit test
 `noninteractive_ssh_command_cannot_prompt_and_accepts_new_hosts` to assert the

@@ -28,6 +28,22 @@ chore/codespace-host-key-verification
   ConnectionAttempts=3 / ServerAliveCountMax=10 from PR #100.
 - `.specify/chores/codespace-host-key-verification/assessment.md` — corrected
   the recreated-codespace claim and documented the residual changed-key limit.
+- `src/remote/attach.rs` — `authentication_command_with_config` (the
+  interactive recovery path) no longer forces `StrictHostKeyChecking=yes` on
+  the CLI; it rides the managed config's `accept-new` default so the user's
+  setting wins and a recreated codespace no longer fails at exit 255 there
+  either. Its test now asserts the absence of any CLI host-key directive and
+  the config-owned default.
+- `tests/machine_api.rs` — the machine API round-trip test asserted the removed
+  `StrictHostKeyChecking=yes` CLI flag; it now asserts the CLI carries no
+  host-key directive (the harness runs with `manage_ssh_config` enabled).
+  This was the failing Linux check on the pre-fix head.
+- `.specify/chores/codespace-host-key-verification/assessment.md` — trailing
+  newline added.
+- `src/remote.rs` + `tests/machine_setup.rs` — the saved-machine host-key hint
+  said "saved machines use strict host-key checking", which is no longer true
+  with `accept-new`; it now names both remedies (add an unknown key, remove a
+  stale entry for a recreated host) and the test pins the new wording.
 
 ## Verification
 

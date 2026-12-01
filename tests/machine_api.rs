@@ -283,7 +283,10 @@ fn machine_api_routes_structured_payload_and_remote_errors_without_local_fallbac
     assert_eq!(request["method"], "agent.prompt");
     assert_eq!(request["params"]["text"], prompt);
     let ssh_args = fs::read_to_string(harness.root.join("ssh-args")).unwrap();
-    assert!(ssh_args.contains("StrictHostKeyChecking=yes"));
+    // Host-key policy lives in the managed config's `Host *` block (the harness
+    // enables `manage_ssh_config`), never on the CLI, where `-o` would override
+    // a deliberate user setting:
+    assert!(!ssh_args.contains("StrictHostKeyChecking"));
     assert!(ssh_args.contains("BatchMode=yes"));
     assert!(!ssh_args.contains("should-not-exist"));
     // The POSIX bridge script is base64-encoded so Windows OpenSSH cannot expand

@@ -813,8 +813,14 @@ fn authentication_command_with_config(
         .env_remove("SSH_ASKPASS")
         .arg("-o")
         .arg("BatchMode=no")
-        .arg("-o")
-        .arg("StrictHostKeyChecking=yes")
+        // No host-key policy on the CLI: a command-line `-o` beats every config
+        // file, so forcing `StrictHostKeyChecking=yes` here silently overrode a
+        // user's own setting and kept the recreated-codespace failure (exit 255)
+        // on this interactive recovery path. The managed config carries
+        // `StrictHostKeyChecking accept-new` after Including the user's config,
+        // so a deliberate user choice still wins (first-value-wins) and only the
+        // default is supplied: an unknown key is recorded rather than failing,
+        // while a changed key is still rejected.
         .arg("-o")
         .arg("NumberOfPasswordPrompts=3")
         .arg("-T")
@@ -4359,6 +4365,7 @@ mod tests {
     #[test]
     fn authentication_command_uses_shared_transport_without_askpass_or_host_key_relaxation() {
         let config = write_managed_ssh_config("example").unwrap();
+        let config_snapshot = fs::read_to_string(&config.options.config_path).unwrap();
         let setup = RemoteSsh::new("example".into(), true, "other-session".into());
         assert_eq!(
             config.options.control_path,
@@ -4371,14 +4378,22 @@ mod tests {
             .get_args()
             .map(|arg| arg.to_string_lossy())
             .collect::<Vec<_>>();
-        for required in [
-            "ControlMaster=auto",
-            "ControlPersist=600",
-            "BatchMode=no",
-            "StrictHostKeyChecking=yes",
-        ] {
+        for required in ["ControlMaster=auto", "ControlPersist=600", "BatchMode=no"] {
             assert!(args.iter().any(|arg| arg == required), "missing {required}");
         }
+        // Host-key policy belongs to the managed config's `Host *` block (read
+        // after the user's Included config), never to the CLI, where `-o` would
+        // override a deliberate user setting:
+        assert!(
+            !args
+                .iter()
+                .any(|arg| arg.starts_with("StrictHostKeyChecking")),
+            "interactive recovery must leave the host-key policy to the config: {args:?}"
+        );
+        assert!(
+            config_snapshot.contains("StrictHostKeyChecking accept-new"),
+            "managed config must carry the host-key default: {config_snapshot}"
+        );
         assert_eq!(&args[args.len() - 3..], &["-T", "example", "exit"]);
         let env = command.get_envs().collect::<Vec<_>>();
         assert!(env.iter().any(
@@ -4636,12 +4651,15 @@ mod tests {
         assert_eq!(has_managed_config, ssh.options().is_some());
         if has_managed_config {
             assert!(
-                !args.iter().any(|arg| arg.starts_with("StrictHostKeyChecking")),
+                !args
+                    .iter()
+                    .any(|arg| arg.starts_with("StrictHostKeyChecking")),
                 "managed config must own the host-key default, not the CLI: {args:?}"
             );
         } else {
             assert!(
-                args.iter().any(|arg| arg == "StrictHostKeyChecking=accept-new"),
+                args.iter()
+                    .any(|arg| arg == "StrictHostKeyChecking=accept-new"),
                 "no-managed-config path must default to accept-new: {args:?}"
             );
         }

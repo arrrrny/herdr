@@ -565,7 +565,7 @@ fn machine_add_reports_strict_host_key_failure() {
     assert!(
         result
             .output
-            .contains("saved machines use strict host-key checking"),
+            .contains("remove the stale entry for a recreated host"),
         "{}",
         result.output
     );
