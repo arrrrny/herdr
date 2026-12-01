@@ -32,7 +32,13 @@ const BRIDGE_ACCEPT_POLL: Duration = Duration::from_millis(50);
 const BRIDGE_IO_POLL: Duration = Duration::from_millis(1);
 const BRIDGE_SOCKET_PERMISSION_MODE: u32 = 0o600;
 const REMOTE_SERVER_SHUTDOWN_CONFIRM_TIMEOUT: Duration = Duration::from_secs(5);
-const NONINTERACTIVE_SSH_COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
+// Hard outer ceiling around every noninteractive probe (`bounded_control_output`,
+// `wait_with_output_timeout`). The per-connect bounds in
+// `apply_noninteractive_ssh_options` (ConnectTimeout=30, ConnectionAttempts=3)
+// are best-effort *within* this budget: a single hung connect can consume the
+// whole window, so the extra attempts only help when a connect fails fast
+// (e.g. a codespace bridge that is not listening yet). The 30s ceiling wins.
+const NONINTERACTIVE_SSH_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(unix)]
 const SSH_CONTROL_TIMEOUT: Duration = Duration::from_secs(3);
 #[cfg(unix)]
@@ -1415,13 +1421,18 @@ fn apply_noninteractive_ssh_options(command: &mut Command) {
         .arg("-o")
         .arg("StrictHostKeyChecking=yes")
         .arg("-o")
-        .arg("ConnectTimeout=10")
+        // A codespace/git bridge (ProxyCommand over `gh codespace ssh`) has a
+        // multi-second cold connect that spikes under load; the old 10s/1-try
+        // window dropped the attach and surfaced as "authentication failed".
+        .arg("ConnectTimeout=30")
         .arg("-o")
-        .arg("ConnectionAttempts=1")
+        .arg("ConnectionAttempts=3")
         .arg("-o")
         .arg("ServerAliveInterval=15")
         .arg("-o")
-        .arg("ServerAliveCountMax=4");
+        // Tolerate ~150s of a bridge stall before declaring the link dead, so a
+        // busy codespace no longer flaps the attach into a reconnect loop.
+        .arg("ServerAliveCountMax=10");
 }
 
 fn apply_managed_ssh_options(command: &mut Command, options: Option<&ManagedSshOptions>) {
@@ -3247,6 +3258,10 @@ fn write_managed_ssh_config(target: &str) -> io::Result<ManagedSshConfig> {
     }
     contents.push_str("Host *\n");
     contents.push_str("  ServerAliveInterval 15\n");
+    // Keep the interactive fallback's dead-link detection at 60s (15 * 4) for
+    // every saved machine. The widened tolerance for slow codespace bridges is
+    // scoped to the noninteractive transport, which overrides this via
+    // `apply_noninteractive_ssh_options` (`-o ServerAliveCountMax=10`).
     contents.push_str("  ServerAliveCountMax 4\n");
 
     let write_result = (|| {
@@ -4577,10 +4592,10 @@ mod tests {
             "BatchMode=yes",
             "NumberOfPasswordPrompts=0",
             "StrictHostKeyChecking=yes",
-            "ConnectTimeout=10",
-            "ConnectionAttempts=1",
+            "ConnectTimeout=30",
+            "ConnectionAttempts=3",
             "ServerAliveInterval=15",
-            "ServerAliveCountMax=4",
+            "ServerAliveCountMax=10",
         ] {
             assert!(args.iter().any(|arg| arg == required), "missing {required}");
         }
