@@ -41,7 +41,7 @@ pub(crate) fn run_remote_api_bridge(args: &[String]) -> std::io::Result<()> {
 pub(crate) fn print_saved_ssh_error_hint(err: &std::io::Error, target: &str) {
     if is_remote_host_key_error(err) {
         eprintln!(
-            "hint: saved machines use strict host-key checking; add the host key to the configured known_hosts file, then retry."
+            "hint: the host key was rejected; add the host key to the configured known_hosts file (or remove the stale entry for a recreated host), then retry."
         );
     } else {
         print_remote_error_hint(err, target);

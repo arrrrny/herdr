@@ -13,13 +13,16 @@ use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 const SSH: &str = r#"#!/bin/sh
 for arg do
     last=$arg
-    if [ "$arg" = 'StrictHostKeyChecking=yes' ]; then strict_host_key_check=yes; fi
 done
 case "$*" in
     *powershell.exe*) echo windows >>"$FAKE_ROOT/command-order" ;;
     *'/bin/sh -s'*) echo posix-probe >>"$FAKE_ROOT/command-order" ;;
 esac
-if [ "$FAKE_STRICT_HOST_KEY_FAILURE" = yes ] && [ "$strict_host_key_check" = yes ]; then
+# The noninteractive transport no longer forces a host-key policy from the CLI;
+# the effective policy comes from the managed config's Host * default or the
+# user's own config. Simulate a host whose effective policy rejects the unknown
+# key when asked to.
+if [ "$FAKE_STRICT_HOST_KEY_FAILURE" = yes ]; then
     echo 'No RSA host key is known for fake-host and you have requested strict checking.' >&2
     echo 'Host key verification failed.' >&2
     exit 255
@@ -562,7 +565,7 @@ fn machine_add_reports_strict_host_key_failure() {
     assert!(
         result
             .output
-            .contains("saved machines use strict host-key checking"),
+            .contains("remove the stale entry for a recreated host"),
         "{}",
         result.output
     );
