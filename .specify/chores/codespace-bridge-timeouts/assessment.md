@@ -50,6 +50,6 @@ ssh transport timeouts; it does not alter behavior on fast hosts.
 ## Verification to run
 
 ```
-cargo test --lib remote::attach  # the keepalive-config test
+cargo test --bin herdr remote::attach  # the keepalive-config test
 cargo build --release            # (CI builds the release; local build needs Zig 0.16)
 ```

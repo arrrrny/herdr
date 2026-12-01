@@ -15,9 +15,18 @@ under load) no longer trips the attach into a reconnect loop:
    - `ConnectionAttempts` 1 → **3**
    - `ServerAliveCountMax` 4 → **10** (tolerate ~150s of a bridge stall)
    - (`ServerAliveInterval` stays 15, `BatchMode=yes`, etc. unchanged)
-2. Managed `Host *` fallback config block: `ServerAliveCountMax` 4 → **10**.
-3. `NONINTERACTIVE_SSH_COMMAND_TIMEOUT`: 15s → **30s**.
-4. Updated the unit test that pinned `ServerAliveCountMax 4` → `10`.
+2. Managed `Host *` fallback config block: kept at `ServerAliveCountMax 4`. The
+   interactive fallback is shared by every saved machine, so widening it would push
+   dead-link detection from 60s to 150s everywhere; the slow-bridge tolerance is
+   scoped to the noninteractive transport above, which overrides the config file via
+   `-o ServerAliveCountMax=10`.
+3. `NONINTERACTIVE_SSH_COMMAND_TIMEOUT`: 15s → **30s**. This is the hard outer ceiling
+   around every noninteractive probe; the per-connect bounds in (1) are best-effort
+   within it (the 30s ceiling wins — extra attempts only help when a connect fails fast).
+4. Updated the args-level unit test
+   (`noninteractive_ssh_command_cannot_prompt_or_accept_unknown_hosts`) to pin
+   `ConnectTimeout=30` / `ConnectionAttempts=3` / `ServerAliveCountMax=10`. The
+   managed-config test still pins `ServerAliveCountMax 4`, matching (2).
 
 ## Why this is the right layer
 

@@ -32,6 +32,12 @@ const BRIDGE_ACCEPT_POLL: Duration = Duration::from_millis(50);
 const BRIDGE_IO_POLL: Duration = Duration::from_millis(1);
 const BRIDGE_SOCKET_PERMISSION_MODE: u32 = 0o600;
 const REMOTE_SERVER_SHUTDOWN_CONFIRM_TIMEOUT: Duration = Duration::from_secs(5);
+// Hard outer ceiling around every noninteractive probe (`bounded_control_output`,
+// `wait_with_output_timeout`). The per-connect bounds in
+// `apply_noninteractive_ssh_options` (ConnectTimeout=30, ConnectionAttempts=3)
+// are best-effort *within* this budget: a single hung connect can consume the
+// whole window, so the extra attempts only help when a connect fails fast
+// (e.g. a codespace bridge that is not listening yet). The 30s ceiling wins.
 const NONINTERACTIVE_SSH_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(unix)]
 const SSH_CONTROL_TIMEOUT: Duration = Duration::from_secs(3);
@@ -3252,7 +3258,11 @@ fn write_managed_ssh_config(target: &str) -> io::Result<ManagedSshConfig> {
     }
     contents.push_str("Host *\n");
     contents.push_str("  ServerAliveInterval 15\n");
-    contents.push_str("  ServerAliveCountMax 10\n");
+    // Keep the interactive fallback's dead-link detection at 60s (15 * 4) for
+    // every saved machine. The widened tolerance for slow codespace bridges is
+    // scoped to the noninteractive transport, which overrides this via
+    // `apply_noninteractive_ssh_options` (`-o ServerAliveCountMax=10`).
+    contents.push_str("  ServerAliveCountMax 4\n");
 
     let write_result = (|| {
         let mut file = crate::platform::create_remote_ssh_config_file(&path)?;
@@ -4226,7 +4236,7 @@ mod tests {
             "config should set the keepalive interval: {contents}"
         );
         assert!(
-            contents.contains("ServerAliveCountMax 10"),
+            contents.contains("ServerAliveCountMax 4"),
             "config should set the keepalive count: {contents}"
         );
         assert!(!contents.contains("ControlMaster"));
@@ -4582,10 +4592,10 @@ mod tests {
             "BatchMode=yes",
             "NumberOfPasswordPrompts=0",
             "StrictHostKeyChecking=yes",
-            "ConnectTimeout=10",
-            "ConnectionAttempts=1",
+            "ConnectTimeout=30",
+            "ConnectionAttempts=3",
             "ServerAliveInterval=15",
-            "ServerAliveCountMax=4",
+            "ServerAliveCountMax=10",
         ] {
             assert!(args.iter().any(|arg| arg == required), "missing {required}");
         }
