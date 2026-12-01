@@ -32,7 +32,7 @@ const BRIDGE_ACCEPT_POLL: Duration = Duration::from_millis(50);
 const BRIDGE_IO_POLL: Duration = Duration::from_millis(1);
 const BRIDGE_SOCKET_PERMISSION_MODE: u32 = 0o600;
 const REMOTE_SERVER_SHUTDOWN_CONFIRM_TIMEOUT: Duration = Duration::from_secs(5);
-const NONINTERACTIVE_SSH_COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
+const NONINTERACTIVE_SSH_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(unix)]
 const SSH_CONTROL_TIMEOUT: Duration = Duration::from_secs(3);
 #[cfg(unix)]
@@ -1415,13 +1415,18 @@ fn apply_noninteractive_ssh_options(command: &mut Command) {
         .arg("-o")
         .arg("StrictHostKeyChecking=yes")
         .arg("-o")
-        .arg("ConnectTimeout=10")
+        // A codespace/git bridge (ProxyCommand over `gh codespace ssh`) has a
+        // multi-second cold connect that spikes under load; the old 10s/1-try
+        // window dropped the attach and surfaced as "authentication failed".
+        .arg("ConnectTimeout=30")
         .arg("-o")
-        .arg("ConnectionAttempts=1")
+        .arg("ConnectionAttempts=3")
         .arg("-o")
         .arg("ServerAliveInterval=15")
         .arg("-o")
-        .arg("ServerAliveCountMax=4");
+        // Tolerate ~150s of a bridge stall before declaring the link dead, so a
+        // busy codespace no longer flaps the attach into a reconnect loop.
+        .arg("ServerAliveCountMax=10");
 }
 
 fn apply_managed_ssh_options(command: &mut Command, options: Option<&ManagedSshOptions>) {
@@ -3247,7 +3252,7 @@ fn write_managed_ssh_config(target: &str) -> io::Result<ManagedSshConfig> {
     }
     contents.push_str("Host *\n");
     contents.push_str("  ServerAliveInterval 15\n");
-    contents.push_str("  ServerAliveCountMax 4\n");
+    contents.push_str("  ServerAliveCountMax 10\n");
 
     let write_result = (|| {
         let mut file = crate::platform::create_remote_ssh_config_file(&path)?;
@@ -4221,7 +4226,7 @@ mod tests {
             "config should set the keepalive interval: {contents}"
         );
         assert!(
-            contents.contains("ServerAliveCountMax 4"),
+            contents.contains("ServerAliveCountMax 10"),
             "config should set the keepalive count: {contents}"
         );
         assert!(!contents.contains("ControlMaster"));
