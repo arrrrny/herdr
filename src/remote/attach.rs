@@ -995,7 +995,7 @@ impl RemoteSsh {
             .arg("ControlMaster=no")
             .arg("-o")
             .arg("ControlPersist=no");
-        apply_noninteractive_ssh_options(&mut command);
+        apply_noninteractive_ssh_options(&mut command, true);
         command
     }
 
@@ -1023,7 +1023,7 @@ impl RemoteSsh {
     fn command(&self) -> Command {
         let mut command = self.base_command();
         if self.noninteractive {
-            apply_noninteractive_ssh_options(&mut command);
+            apply_noninteractive_ssh_options(&mut command, self.options().is_some());
         }
         command.arg("-T").arg(&self.target);
         command
@@ -1412,22 +1412,33 @@ fn decode_windows_remote_path(encoded: &str) -> io::Result<String> {
     Ok(path)
 }
 
-fn apply_noninteractive_ssh_options(command: &mut Command) {
+fn apply_noninteractive_ssh_options(command: &mut Command, managed_config: bool) {
     command
         .arg("-o")
         .arg("BatchMode=yes")
         .arg("-o")
-        .arg("NumberOfPasswordPrompts=0")
-        .arg("-o")
-        // Never force strict host-key checking from the CLI: an ssh command-line
-        // -o beats the user's own config (which is only Included), so
-        // `StrictHostKeyChecking=yes` silently overrode a user's
-        // `StrictHostKeyChecking no` and broke hosts whose host keys are not in
-        // known_hosts — a codespace recreated under the same label fails with
-        // "No ED25519 host key is known … Host key verification failed" (exit
-        // 255) on every noninteractive attach. Leave the policy to the user's
-        // config; BatchMode already makes an interactive prompt impossible.
-        .arg("StrictHostKeyChecking=accept-new")
+        .arg("NumberOfPasswordPrompts=0");
+    // Host-key policy default. A command-line `-o` beats every config file, so
+    // emitting `StrictHostKeyChecking` here would silently override a user's
+    // own setting — the exact class of override this change removes. When a
+    // managed config is in play it carries `StrictHostKeyChecking accept-new`
+    // in its `Host *` block, which `Include`s the user's config first, so a
+    // deliberate `StrictHostKeyChecking yes`/`no` genuinely wins
+    // (first-value-wins) and we only supply a default. The CLI default is kept
+    // only for the no-managed-config path, where there is no file to carry it.
+    //
+    // `accept-new` accepts and records an *unknown* host key (the reported
+    // codespace-recreated-with-no-prior-entry case). A *changed* key is still
+    // rejected, so a codespace recreated under the same label after a key was
+    // already recorded keeps failing with "REMOTE HOST IDENTIFICATION HAS
+    // CHANGED" (exit 255); fully closing that needs a herdr-owned
+    // `UserKnownHostsFile` we can rotate, which is out of scope here. This is
+    // the residual limit. BatchMode already makes an interactive prompt
+    // impossible.
+    if !managed_config {
+        command.arg("-o").arg("StrictHostKeyChecking=accept-new");
+    }
+    command
         .arg("-o")
         // A codespace/git bridge (ProxyCommand over `gh codespace ssh`) has a
         // multi-second cold connect that spikes under load; the old 10s/1-try
@@ -3265,6 +3276,14 @@ fn write_managed_ssh_config(target: &str) -> io::Result<ManagedSshConfig> {
         ));
     }
     contents.push_str("Host *\n");
+    // Default the host-key policy here rather than on the ssh command line: a
+    // CLI `-o` beats every config file, but this block is read AFTER the
+    // user's config is Included above, so a deliberate `StrictHostKeyChecking`
+    // in the user's config wins (first-value-wins) and `accept-new` only fills
+    // the default. `accept-new` accepts and records an unknown key (the
+    // codespace-recreated-with-no-prior-entry case) while still rejecting a
+    // changed key.
+    contents.push_str("  StrictHostKeyChecking accept-new\n");
     contents.push_str("  ServerAliveInterval 15\n");
     // Keep the interactive fallback's dead-link detection at 60s (15 * 4) for
     // every saved machine. The widened tolerance for slow codespace bridges is
@@ -3357,7 +3376,7 @@ fn bridge_connection(
     let mut command = Command::new("ssh");
     apply_managed_ssh_options(&mut command, ssh_options);
     if noninteractive {
-        apply_noninteractive_ssh_options(&mut command);
+        apply_noninteractive_ssh_options(&mut command, ssh_options.is_some());
     }
     command
         .arg("-T")
@@ -4240,6 +4259,10 @@ mod tests {
             "config should add a Host * fallback block: {contents}"
         );
         assert!(
+            contents.contains("StrictHostKeyChecking accept-new"),
+            "config should default the host-key policy in the Host * block: {contents}"
+        );
+        assert!(
             contents.contains("ServerAliveInterval 15"),
             "config should set the keepalive interval: {contents}"
         );
@@ -4588,7 +4611,7 @@ mod tests {
     }
 
     #[test]
-    fn noninteractive_ssh_command_cannot_prompt_or_accept_unknown_hosts() {
+    fn noninteractive_ssh_command_cannot_prompt_and_accepts_new_hosts() {
         let ssh = RemoteSsh::new_noninteractive("example".into());
         let args = ssh
             .command()
@@ -4599,7 +4622,6 @@ mod tests {
             "-C",
             "BatchMode=yes",
             "NumberOfPasswordPrompts=0",
-            "StrictHostKeyChecking=accept-new",
             "ConnectTimeout=30",
             "ConnectionAttempts=3",
             "ServerAliveInterval=15",
@@ -4607,7 +4629,27 @@ mod tests {
         ] {
             assert!(args.iter().any(|arg| arg == required), "missing {required}");
         }
-        assert_eq!(args.iter().any(|arg| arg == "-F"), ssh.options().is_some());
+        // A managed config carries the host-key default in its `Host *` block so
+        // the user's own config wins; the CLI must not duplicate it. Without a
+        // managed config the CLI supplies `accept-new` as the only default.
+        let has_managed_config = args.iter().any(|arg| arg == "-F");
+        assert_eq!(has_managed_config, ssh.options().is_some());
+        if has_managed_config {
+            assert!(
+                !args.iter().any(|arg| arg.starts_with("StrictHostKeyChecking")),
+                "managed config must own the host-key default, not the CLI: {args:?}"
+            );
+        } else {
+            assert!(
+                args.iter().any(|arg| arg == "StrictHostKeyChecking=accept-new"),
+                "no-managed-config path must default to accept-new: {args:?}"
+            );
+        }
+        // A duplicated/contradictory strict directive must never pass silently.
+        assert!(
+            !args.iter().any(|arg| arg == "StrictHostKeyChecking=yes"),
+            "noninteractive transport must not force strict checking: {args:?}"
+        );
     }
 
     #[test]

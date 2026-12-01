@@ -35,18 +35,41 @@ Evidence:
 
 ## Approach
 
-In `apply_noninteractive_ssh_options` (src/remote/attach.rs), replace
-`StrictHostKeyChecking=yes` with `StrictHostKeyChecking=accept-new`:
+In `apply_noninteractive_ssh_options` (src/remote/attach.rs), stop passing
+`StrictHostKeyChecking` on the ssh command line and instead default it in the
+managed config's `Host *` block (`write_managed_ssh_config`):
 
-- Unknown host keys are accepted and recorded (the codespace-recreated case), so
-  non-interactive attach works out of the box.
-- Changed host keys are still rejected — the man-in-the-middle protection of `yes`
-  is preserved; only the unknown-key case is relaxed.
+- A command-line `-o` beats every config file, so keeping the directive on the
+  CLI would silently override a deliberate `StrictHostKeyChecking yes`/`no` in
+  the user's config — the same class of override this change removes. The
+  managed config `Include`s the user's config first and OpenSSH keeps the first
+  obtained value, so emitting `StrictHostKeyChecking accept-new` in the
+  `Host *` block lets the user's setting genuinely win while still supplying a
+  default.
+- Unknown host keys are accepted and recorded (the codespace-recreated-with-no-
+  prior-entry case), so non-interactive attach works out of the box.
+- Changed host keys are still rejected — the man-in-the-middle protection of
+  `yes` is preserved; only the unknown-key case is relaxed.
+- The no-managed-config path keeps `-o StrictHostKeyChecking=accept-new` on the
+  CLI, where there is no file to carry the default.
 - Interactive authentication (`authentication_command_with_config`) already uses
   `StrictHostKeyChecking=yes` with a TTY; it is unchanged.
 
-Update the unit test `noninteractive_ssh_command_cannot_prompt_or_accept_unknown_hosts`
-to assert `StrictHostKeyChecking=accept-new`.
+Update the unit test
+`noninteractive_ssh_command_cannot_prompt_and_accepts_new_hosts` to assert the
+CLI no longer duplicates the host-key directive when a managed config is in
+play (and still defaults to `accept-new` when it is not), plus a negative
+assertion that `StrictHostKeyChecking=yes` is absent.
+
+## Residual limit
+
+`accept-new` is trust-on-first-use: it accepts and records an *unknown* key but
+still rejects a *changed* one. A codespace recreated under the same `Host` label
+*after* a key was already recorded therefore keeps failing with
+`REMOTE HOST IDENTIFICATION HAS CHANGED` (exit 255). Fully closing that needs a
+herdr-owned `UserKnownHostsFile` the managed config points at so herdr can
+rotate the entry it owns; that is out of scope here. The reported case
+(`UserKnownHostsFile=/dev/null`, no prior entry) is fixed.
 
 ## Out of scope
 
