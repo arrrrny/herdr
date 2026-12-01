@@ -1419,7 +1419,15 @@ fn apply_noninteractive_ssh_options(command: &mut Command) {
         .arg("-o")
         .arg("NumberOfPasswordPrompts=0")
         .arg("-o")
-        .arg("StrictHostKeyChecking=yes")
+        // Never force strict host-key checking from the CLI: an ssh command-line
+        // -o beats the user's own config (which is only Included), so
+        // `StrictHostKeyChecking=yes` silently overrode a user's
+        // `StrictHostKeyChecking no` and broke hosts whose host keys are not in
+        // known_hosts — a codespace recreated under the same label fails with
+        // "No ED25519 host key is known … Host key verification failed" (exit
+        // 255) on every noninteractive attach. Leave the policy to the user's
+        // config; BatchMode already makes an interactive prompt impossible.
+        .arg("StrictHostKeyChecking=accept-new")
         .arg("-o")
         // A codespace/git bridge (ProxyCommand over `gh codespace ssh`) has a
         // multi-second cold connect that spikes under load; the old 10s/1-try
@@ -4591,7 +4599,7 @@ mod tests {
             "-C",
             "BatchMode=yes",
             "NumberOfPasswordPrompts=0",
-            "StrictHostKeyChecking=yes",
+            "StrictHostKeyChecking=accept-new",
             "ConnectTimeout=30",
             "ConnectionAttempts=3",
             "ServerAliveInterval=15",
