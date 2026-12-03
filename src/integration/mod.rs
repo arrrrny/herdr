@@ -12,7 +12,8 @@ mod types;
 mod version;
 
 pub(crate) use actions::{
-    install_experimental_letta, install_target, uninstall_experimental_letta, uninstall_target,
+    install_experimental_letta, install_experimental_vibe, install_target,
+    uninstall_experimental_letta, uninstall_experimental_vibe, uninstall_target,
 };
 #[cfg(test)]
 pub(crate) use env::integration_env_lock;
@@ -21,8 +22,8 @@ pub(crate) use env::{
 };
 pub(crate) use registry::{
     cached_login_shell_path, combined_login_shell_path, experimental_letta_integration_status,
-    installed_integration_statuses, integration_recommendations, integration_target_label,
-    print_outdated_update_notice,
+    experimental_vibe_integration_status, installed_integration_statuses,
+    integration_recommendations, integration_target_label, print_outdated_update_notice,
 };
 pub(crate) use types::{
     ExperimentalIntegrationStatus, IntegrationRecommendation, IntegrationStatus,
@@ -32,7 +33,7 @@ pub(crate) use types::{
 /// CLI labels for experimental integrations that are intentionally not part of
 /// the frozen client endpoint `IntegrationTarget` enum. Empty this list once the
 /// agent registry provides first-class target registration.
-pub(crate) const EXPERIMENTAL_INTEGRATION_TARGET_LABELS: &[&str] = &["letta"];
+pub(crate) const EXPERIMENTAL_INTEGRATION_TARGET_LABELS: &[&str] = &["letta", "vibe"];
 
 const PI_EXTENSION_INSTALL_NAME: &str = "herdr-agent-state.ts";
 const PI_EXTENSION_ASSET: &str = include_str!("assets/pi/herdr-agent-state.ts");
@@ -321,6 +322,37 @@ const GROK_HOOK_ASSET: &str = if cfg!(windows) {
     include_str!("assets/grok/herdr-agent-state.sh")
 };
 const GROK_INTEGRATION_VERSION: u32 = 3;
+const VIBE_HOOK_INSTALL_NAME: &str = if cfg!(windows) {
+    "herdr-agent-state.ps1"
+} else {
+    "herdr-agent-state.sh"
+};
+const VIBE_HOOK_ASSET: &str = if cfg!(windows) {
+    include_str!("assets/vibe/herdr-agent-state.ps1")
+} else {
+    include_str!("assets/vibe/herdr-agent-state.sh")
+};
+const VIBE_INTEGRATION_VERSION: u32 = 1;
+const VIBE_CONFIG_BLOCK_BEGIN: &str = "# >>> herdr vibe integration";
+const VIBE_CONFIG_BLOCK_END: &str = "# <<< herdr vibe integration";
+/// `(type, match, reported action)` per Vibe's documented hook surface
+/// (<https://docs.mistral.ai/vibe/code/cli/hooks>). `session_start` carries the
+/// session identity and its `match` selects the source; the turn and tool hooks
+/// report working; `notification` splits into blocked (the agent needs you) and
+/// idle (the turn ended); `post_agent`/`session_end` close the turn.
+const VIBE_HOOK_EVENTS: [(&str, Option<&str>, &str); 11] = [
+    ("session_start", None, "session"),
+    ("pre_agent", None, "working"),
+    ("pre_tool", None, "working"),
+    ("post_tool", None, "working"),
+    ("post_llm", None, "working"),
+    ("notification", Some("approval_requested"), "blocked"),
+    ("notification", Some("question_asked"), "blocked"),
+    ("notification", Some("turn_completed"), "idle"),
+    ("notification", Some("turn_failed"), "idle"),
+    ("post_agent", None, "idle"),
+    ("session_end", None, "idle"),
+];
 
 pub(crate) const INSTALL_WARNING_PREFIX: &str = "warning:";
 
