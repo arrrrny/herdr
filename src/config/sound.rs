@@ -47,6 +47,7 @@ pub struct AgentSoundOverrides {
     pub letta: AgentSoundSetting,
     pub maki: AgentSoundSetting,
     pub muse: AgentSoundSetting,
+    pub vibe: AgentSoundSetting,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
@@ -147,6 +148,7 @@ impl AgentSoundOverrides {
             Some(Agent::Maki) => self.maki,
             Some(Agent::Ziki) => AgentSoundSetting::Default,
             Some(Agent::Muse) => self.muse,
+            Some(Agent::Vibe) => self.vibe,
             None => AgentSoundSetting::Default,
         }
     }
@@ -189,6 +191,7 @@ impl Default for AgentSoundOverrides {
             letta: AgentSoundSetting::Default,
             maki: AgentSoundSetting::Default,
             muse: AgentSoundSetting::Default,
+            vibe: AgentSoundSetting::Default,
         }
     }
 }

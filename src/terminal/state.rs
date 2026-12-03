@@ -1462,6 +1462,15 @@ impl TerminalState {
                 | ("herdr:opencode", "opencode", Some("select"))
                 | ("herdr:pi", "pi", Some("new" | "resume" | "fork"))
                 | ("herdr:grok", "grok", Some("new"))
+                // Vibe mints a new session id for every `session_start` source
+                // it documents (`startup`, `resume`, `clear`, `fork`), and each
+                // one supersedes the session stored for the pane; keeping the
+                // old id would resume a stale conversation after a restart.
+                | (
+                    "herdr:vibe",
+                    "vibe",
+                    Some("startup" | "resume" | "clear" | "fork")
+                )
                 | (
                     "herdr:omp",
                     "omp",
@@ -5321,6 +5330,52 @@ mod tests {
                 .map(|session| session.session_ref.value.as_str()),
             Some("grok-new")
         );
+    }
+
+    #[test]
+    fn vibe_session_start_ref_replaces_the_stored_session() {
+        // Vibe reports a new session id whenever it starts (`startup`), is
+        // resumed, is cleared, or is forked. Every one of those supersedes the
+        // session Herdr stored for this pane; dropping them would resume a stale
+        // conversation after a server restart.
+        for (index, source) in ["startup", "resume", "clear", "fork"].iter().enumerate() {
+            let mut terminal = test_terminal();
+            // The session report is only accepted once the pane's running agent
+            // is identified as Vibe; without `Agent::Vibe` it stays parked as a
+            // pending replacement and Herdr never resumes the pane.
+            anchor_full_lifecycle_session(
+                &mut terminal,
+                Agent::Vibe,
+                "herdr:vibe",
+                "vibe",
+                crate::agent_resume::AgentSessionRef::id(format!("vibe-old-{index}"))
+                    .expect("old vibe session ref"),
+            );
+            let next = format!("vibe-new-{index}");
+
+            let mutation = terminal
+                .set_agent_session_ref_for_session_start(
+                    "herdr:vibe".into(),
+                    "vibe".into(),
+                    crate::agent_resume::AgentSessionRef::id(&next),
+                    Some(30 + index as u64),
+                    Some((*source).to_string()),
+                )
+                .unwrap_or_else(|| panic!("{source} report should be accepted"));
+
+            assert!(
+                mutation.session_ref_changed,
+                "{source} should replace the stored vibe session"
+            );
+            assert_eq!(
+                terminal
+                    .persisted_agent_session
+                    .as_ref()
+                    .map(|session| session.session_ref.value.as_str()),
+                Some(next.as_str()),
+                "{source} should store the new vibe session"
+            );
+        }
     }
 
     #[test]

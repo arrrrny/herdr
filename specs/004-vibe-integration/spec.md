@@ -130,6 +130,9 @@ block appears exactly once and then disappears.
   user's `PATH` (including the login-shell `PATH`).
 - **FR-010**: The integrations documentation MUST list Vibe (English, Japanese,
   Chinese) with its install command and version.
+- **FR-011**: A Vibe pane MUST be identifiable by its process name, so a
+  reported session is persisted rather than parked, and a superseding session
+  report MUST replace the stored one.
 
 ### Key Entities
 
@@ -160,11 +163,24 @@ block appears exactly once and then disappears.
   help and the argument parser.
 - **SC-009**: Removing the Herdr block by hand makes `herdr integration status`
   report the target as needing repair.
+- **SC-010**: `parse_agent_label("vibe")` resolves to the Vibe agent, and a
+  `session_start` report for an identified Vibe pane replaces the stored session
+  for every documented source (`startup`, `resume`, `clear`, `fork`).
 
 ## Out of Scope
 
-- Screen detection for Vibe (`src/detect/manifests/vibe.toml`). AGENTS.md
+- Screen state detection for Vibe (`src/detect/manifests/vibe.toml`). AGENTS.md
   requires captured bottom-buffer evidence and a live hot-reload smoke test per
-  detection change; that is a separate piece of work.
-- Vibe per-agent sound overrides and the `detect::Agent` variant, which follow
-  screen detection rather than hook reporting.
+  detection change; Vibe's state comes from its hooks, so no manifest is needed
+  for the integration to work. `Agent::SCREEN_MANIFEST_AGENTS` therefore does
+  not list Vibe.
+
+## Discovery during implementation
+
+`Agent::Vibe` (process identification only) turned out to be **required**, not
+optional. `TerminalState::set_agent_session_ref_for_session_start` accepts a
+full-lifecycle session report only when the pane's running agent is identified
+(`process_present`), otherwise it parks the report as a pending replacement and
+never persists it. Without an `Agent::Vibe` variant a Vibe pane is never
+identified, so the integration would report a session id that Herdr could never
+resume. Identity detection ships here; screen state detection does not.

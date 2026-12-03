@@ -1441,6 +1441,17 @@
             "on",
             "off"
           ]
+        },
+        {
+          "key": "ui.sound.agents.vibe",
+          "type": "enum",
+          "default": "\"default\"",
+          "description": "Sound override for detected Vibe CLI agents.",
+          "values": [
+            "default",
+            "on",
+            "off"
+          ]
         }
       ]
     },

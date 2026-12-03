@@ -66,10 +66,11 @@ pub enum Agent {
     Maki,
     Ziki,
     Muse,
+    Vibe,
 }
 
 impl Agent {
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::Pi,
         Self::Claude,
         Self::Codex,
@@ -95,6 +96,7 @@ impl Agent {
         Self::Maki,
         Self::Ziki,
         Self::Muse,
+        Self::Vibe,
     ];
 
     pub const SCREEN_MANIFEST_AGENTS: [Self; 23] = [
@@ -151,6 +153,7 @@ pub fn agent_label(agent: Agent) -> &'static str {
         Agent::Maki => "maki",
         Agent::Ziki => "ziki",
         Agent::Muse => "muse",
+        Agent::Vibe => "vibe",
     }
 }
 
@@ -187,6 +190,7 @@ pub fn interactive_agent_executable(agent: Agent) -> &'static str {
         Agent::Maki => "maki",
         Agent::Ziki => "ziki",
         Agent::Muse => "muse",
+        Agent::Vibe => "vibe",
     }
 }
 
@@ -228,6 +232,7 @@ fn lookup_agent(name: &str) -> Option<Agent> {
         "maki" => Some(Agent::Maki),
         "ziki" => Some(Agent::Ziki),
         "muse" | "muse-code" | "muse-cli" => Some(Agent::Muse),
+        "vibe" | "mistral-vibe" | "vibe-cli" => Some(Agent::Vibe),
         _ if is_muse_versioned_binary(name) => Some(Agent::Muse),
         _ => None,
     }
@@ -1127,6 +1132,7 @@ mod tests {
             (Agent::Maki, "maki"),
             (Agent::Ziki, "ziki"),
             (Agent::Muse, "muse"),
+            (Agent::Vibe, "vibe"),
         ];
         assert_eq!(expected.len(), Agent::ALL.len());
         for (agent, executable) in expected {
@@ -1190,7 +1196,20 @@ mod tests {
     #[test]
     fn ziki_in_agent_enumerations() {
         assert!(Agent::ALL.contains(&Agent::Ziki));
-        assert_eq!(Agent::ALL.len(), 25);
+        assert_eq!(Agent::ALL.len(), 26);
+    }
+
+    #[test]
+    fn vibe_is_identified_by_process_name_only() {
+        assert_eq!(parse_agent_label("vibe"), Some(Agent::Vibe));
+        assert_eq!(parse_agent_label("mistral-vibe"), Some(Agent::Vibe));
+        assert_eq!(parse_agent_label("vibe-cli"), Some(Agent::Vibe));
+        assert_eq!(agent_label(Agent::Vibe), "vibe");
+        assert_eq!(interactive_agent_executable(Agent::Vibe), "vibe");
+        assert!(Agent::ALL.contains(&Agent::Vibe));
+        // Vibe's state comes from its hooks, not a screen manifest, so it must
+        // not claim a manifest it does not bundle.
+        assert!(!Agent::SCREEN_MANIFEST_AGENTS.contains(&Agent::Vibe));
     }
 
     #[test]

@@ -34,7 +34,11 @@ its marker block inside `hooks.toml`.
 | Dispatch | `src/integration/actions.rs` | Install and uninstall arms with messages. |
 | Registry | `src/integration/registry.rs` | Label, command names, supported list, specs entry (`18`), `vibe_hooks_registration_is_valid`. |
 | CLI | `src/cli/integration.rs` | Parse `vibe`, usage and help lines. |
-| Docs | `docs/next/website/src/content/docs/{,ja/,zh-cn/}integrations.mdx` | Vibe section, command, version, state-reporting list. |
+| Agent identity | `src/detect/mod.rs` | `Agent::Vibe` (process identification), label, executable, `full_lifecycle_hook_authority`, lookup aliases. No screen manifest. |
+| Session replacement | `src/terminal/state.rs` | Allow a superseding Vibe `session_start` report to replace the stored session. |
+| Resume planner | `src/agent_resume.rs` | Official source + `vibe --resume <id>`. |
+| Sound overrides | `src/config/sound.rs` | `ui.sound.agents.vibe`. |
+| Docs | `docs/next/website/src/content/docs/{,ja/,zh-cn/}` | Integrations section, command lists, versions, state list, agent table and `agent start` kinds, config-reference key. |
 
 ## Hook map
 
