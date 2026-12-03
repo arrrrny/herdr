@@ -897,6 +897,31 @@ pub(crate) fn vibe_hook_table(
     )
 }
 
+/// The Herdr-owned marker block exactly as it appears in `content`, without a
+/// trailing newline. `None` when the block is missing or unterminated.
+///
+/// Status compares this region rather than the whole file: a user is free to
+/// edit their own hooks, before or after the block, without making the Herdr
+/// registration look broken.
+pub(crate) fn vibe_hooks_block_section(content: &str) -> Option<String> {
+    let mut lines = Vec::new();
+    let mut in_block = false;
+    for line in content.lines() {
+        if !in_block {
+            if line.trim() == VIBE_HOOKS_BLOCK_BEGIN {
+                in_block = true;
+                lines.push(line);
+            }
+            continue;
+        }
+        lines.push(line);
+        if line.trim() == VIBE_HOOKS_BLOCK_END {
+            return Some(lines.join("\n"));
+        }
+    }
+    None
+}
+
 pub(crate) fn remove_vibe_hooks_block(content: &str) -> String {
     let trailing_newline = content.ends_with('\n');
     let mut lines = Vec::new();

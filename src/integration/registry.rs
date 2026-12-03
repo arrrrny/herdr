@@ -554,11 +554,12 @@ fn vibe_hooks_registration_is_valid(hook_path: &Path) -> bool {
     let Some(vibe_home) = hook_path.parent().and_then(Path::parent) else {
         return false;
     };
+    let canonical = super::config_edit::vibe_hooks_block_section(
+        &super::config_edit::build_vibe_hooks_config("", hook_path),
+    );
     fs::read_to_string(vibe_home.join(super::VIBE_HOOKS_CONFIG_INSTALL_NAME))
         .ok()
-        .is_some_and(|content| {
-            super::config_edit::build_vibe_hooks_config(&content, hook_path) == content
-        })
+        .is_some_and(|content| super::config_edit::vibe_hooks_block_section(&content) == canonical)
 }
 
 /// Whether the Herdr-owned Grok hook config exactly matches the installed

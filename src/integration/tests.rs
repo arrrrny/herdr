@@ -5747,6 +5747,44 @@ fn vibe_status_reports_needs_repair_without_the_hooks_block() {
 }
 
 #[test]
+fn vibe_status_ignores_edits_outside_the_herdr_block() {
+    let _lock = integration_env_lock();
+    let base = unique_base();
+    let vibe_home = base.join(".vibe");
+    fs::create_dir_all(&vibe_home).unwrap();
+    std::env::set_var(VIBE_HOME_ENV_VAR, &vibe_home);
+
+    let installed = install_vibe().unwrap();
+
+    // A user hook added after the Herdr block must not make the Herdr
+    // registration look broken.
+    let mut content = fs::read_to_string(&installed.config_path).unwrap();
+    content.push_str(
+        "\n[[hooks]]\nname = \"my-late-hook\"\ntype = \"post_agent\"\ncommand = \"echo late\"\n",
+    );
+    fs::write(&installed.config_path, &content).unwrap();
+    let status = integration_status_at(
+        IntegrationTarget::Vibe,
+        installed.hook_path.clone(),
+        VIBE_INTEGRATION_VERSION,
+    );
+    assert_eq!(status.state, IntegrationStatusKind::Current);
+
+    // Editing a Herdr-owned entry is still reported.
+    let edited = content.replace("herdr-pre-agent", "herdr-pre-agent-edited");
+    fs::write(&installed.config_path, edited).unwrap();
+    let drifted = integration_status_at(
+        IntegrationTarget::Vibe,
+        installed.hook_path.clone(),
+        VIBE_INTEGRATION_VERSION,
+    );
+    assert_eq!(drifted.state, IntegrationStatusKind::Outdated);
+
+    std::env::remove_var(VIBE_HOME_ENV_VAR);
+    let _ = fs::remove_dir_all(base);
+}
+
+#[test]
 fn vibe_status_reports_outdated_scripts() {
     let _lock = integration_env_lock();
     let base = unique_base();
