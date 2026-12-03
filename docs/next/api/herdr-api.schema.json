@@ -2308,7 +2308,8 @@
             "cursor",
             "mastracode",
             "antigravity_cli",
-            "grok"
+            "grok",
+            "vibe"
           ],
           "type": "string"
         },
@@ -7974,7 +7975,8 @@
             "cursor",
             "mastracode",
             "antigravity_cli",
-            "grok"
+            "grok",
+            "vibe"
           ],
           "type": "string"
         },

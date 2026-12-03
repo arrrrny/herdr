@@ -386,3 +386,133 @@ fn devin_hook_ignores_non_matching_session_list_entries() {
 
     assert!(request.is_none());
 }
+
+fn run_vibe_hook(action: &str, hook_input: &str) -> Option<serde_json::Value> {
+    run_shell_hook(
+        "src/integration/assets/vibe/herdr-agent-state.sh",
+        &[action],
+        hook_input,
+    )
+}
+
+#[test]
+fn vibe_hook_reports_session_start_identity() {
+    let request = run_vibe_hook(
+        "session",
+        r#"{"hook_event_name":"session_start","session_id":"vibe-session","source":"resume"}"#,
+    )
+    .expect("vibe session start should report session identity");
+
+    assert_eq!(request["method"], "pane.report_agent_session");
+    assert_eq!(request["params"]["source"], "herdr:vibe");
+    assert_eq!(request["params"]["agent"], "vibe");
+    assert_eq!(request["params"]["agent_session_id"], "vibe-session");
+    assert_eq!(request["params"]["session_start_source"], "resume");
+    assert!(request["params"].get("state").is_none());
+}
+
+#[test]
+fn vibe_hook_reports_lifecycle_states() {
+    for (action, payload, expected) in [
+        (
+            "working",
+            r#"{"hook_event_name":"pre_agent","session_id":"vibe-session","prompt":"fix it"}"#,
+            "working",
+        ),
+        (
+            "blocked",
+            r#"{"hook_event_name":"notification","session_id":"vibe-session","notification_type":"approval_requested"}"#,
+            "blocked",
+        ),
+        (
+            "idle",
+            r#"{"hook_event_name":"notification","session_id":"vibe-session","notification_type":"turn_completed"}"#,
+            "idle",
+        ),
+    ] {
+        let request = run_vibe_hook(action, payload)
+            .unwrap_or_else(|| panic!("vibe {action} should report agent state"));
+        assert_eq!(request["method"], "pane.report_agent");
+        assert_eq!(request["params"]["state"], expected);
+        assert_eq!(request["params"]["agent"], "vibe");
+        assert_eq!(request["params"]["agent_session_id"], "vibe-session");
+    }
+}
+
+#[test]
+fn vibe_hook_ignores_a_mismatched_event() {
+    for (action, payload) in [
+        (
+            "blocked",
+            r#"{"hook_event_name":"pre_agent","session_id":"vibe-session"}"#,
+        ),
+        (
+            "session",
+            r#"{"hook_event_name":"notification","session_id":"vibe-session","notification_type":"turn_completed"}"#,
+        ),
+        (
+            "working",
+            r#"{"hook_event_name":"session_end","session_id":"vibe-session"}"#,
+        ),
+    ] {
+        assert!(
+            run_vibe_hook(action, payload).is_none(),
+            "vibe {action} hook should ignore a mismatched payload {payload}"
+        );
+    }
+}
+
+#[test]
+fn vibe_hook_ignores_unknown_actions_and_missing_session_ids() {
+    assert!(
+        run_vibe_hook(
+            "release",
+            r#"{"hook_event_name":"session_start","session_id":"vibe-session"}"#
+        )
+        .is_none(),
+        "vibe hook should ignore an unknown action"
+    );
+    assert!(
+        run_vibe_hook("session", r#"{"hook_event_name":"session_start"}"#).is_none(),
+        "vibe session hook should ignore a payload with no session id"
+    );
+    assert!(
+        run_vibe_hook("idle", "").is_none(),
+        "vibe hook should ignore an empty payload"
+    );
+}
+
+#[test]
+fn vibe_hook_stays_silent_outside_herdr() {
+    let hook_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src/integration/assets/vibe/herdr-agent-state.sh");
+    let output = Command::new("bash")
+        .arg(hook_path)
+        .arg("working")
+        .env_remove("HERDR_ENV")
+        .env_remove("HERDR_SOCKET_PATH")
+        .env_remove("HERDR_PANE_ID")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .and_then(|mut child| {
+            child
+                .stdin
+                .as_mut()
+                .expect("hook stdin")
+                .write_all(br#"{"hook_event_name":"pre_agent","session_id":"vibe-session"}"#)?;
+            child.wait_with_output()
+        })
+        .expect("vibe hook runs outside herdr");
+
+    assert!(
+        output.status.success(),
+        "vibe hook must exit zero outside herdr: {:?}",
+        output.status.code()
+    );
+    assert!(
+        output.stdout.is_empty(),
+        "vibe hook must stay silent outside herdr"
+    );
+}

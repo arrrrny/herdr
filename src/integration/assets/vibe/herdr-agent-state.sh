@@ -8,10 +8,6 @@
 set -eu
 
 action="${1:-}"
-hook_input_file="$(mktemp "${TMPDIR:-/tmp}/herdr-vibe-hook.XXXXXX")" || exit 0
-trap 'rm -f "$hook_input_file"' EXIT HUP INT TERM
-cat >"$hook_input_file" 2>/dev/null || true
-
 case "$action" in
   session|working|blocked|idle) ;;
   *) exit 0 ;;
@@ -22,93 +18,82 @@ esac
 [ -n "${HERDR_PANE_ID:-}" ] || exit 0
 command -v python3 >/dev/null 2>&1 || exit 0
 
-HERDR_ACTION="$action" HERDR_HOOK_INPUT_FILE="$hook_input_file" python3 - <<'PY'
+python3 -c '
 import json
 import os
-import random
 import socket
+import sys
 import time
 
-source = "herdr:vibe"
-action = os.environ.get("HERDR_ACTION", "")
-pane_id = os.environ.get("HERDR_PANE_ID")
-socket_path = os.environ.get("HERDR_SOCKET_PATH")
-hook_input_file = os.environ.get("HERDR_HOOK_INPUT_FILE")
-
-if not pane_id or not socket_path:
-    raise SystemExit(0)
-
-hook_input = {}
-if hook_input_file:
-    try:
-        with open(hook_input_file, encoding="utf-8") as handle:
-            content = handle.read()
-        if content.strip():
-            hook_input = json.loads(content)
-    except Exception:
-        hook_input = {}
+action = sys.argv[1]
+try:
+    payload = json.load(sys.stdin)
+except Exception:
+    payload = {}
+if not isinstance(payload, dict):
+    payload = {}
 
 
 def first_text(*keys):
     for key in keys:
-        value = hook_input.get(key)
+        value = payload.get(key)
         if isinstance(value, str) and value:
             return value
     return None
 
 
-session_id = first_text("session_id", "sessionId")
-agent_session_id = session_id if session_id else None
+# Backstop: the hooks.toml entries already dispatch one event per action, so a
+# payload naming a different event means the action argument was wired wrong.
+# Ignoring it keeps a misconfiguration from reporting a wrong state.
+expected_events = {
+    "session": {"session_start"},
+    "working": {"pre_agent"},
+    "blocked": {"notification"},
+    "idle": {"notification", "post_agent", "session_end"},
+}
+event = first_text("hook_event_name", "hookEventName")
+if event is None or event not in expected_events[action]:
+    raise SystemExit(0)
 
-request_id = f"{source}:{int(time.time() * 1000)}:{random.randrange(1_000_000):06d}"
-report_seq = time.time_ns()
-
-if action == "session":
-    # Vibe reports its own session_start source: startup, resume, clear after
-    # /clear, or fork after a rewind. Without a session id there is nothing to
-    # restore, so stay quiet.
-    if not agent_session_id:
+notification_type = first_text("notification_type", "notificationType")
+if event == "notification":
+    notification_types = {
+        "blocked": {"approval_requested", "question_asked"},
+        "idle": {"turn_completed", "turn_failed"},
+    }.get(action)
+    if notification_types is not None and notification_type not in notification_types:
         raise SystemExit(0)
-    session_start_source = first_text("source")
-    params = {
-        "pane_id": pane_id,
-        "source": source,
-        "agent": "vibe",
-        "seq": report_seq,
-        "agent_session_id": agent_session_id,
-    }
-    if session_start_source:
-        params["session_start_source"] = session_start_source
-    request = {
-        "id": request_id,
-        "method": "pane.report_agent_session",
-        "params": params,
-    }
-else:
-    request = {
-        "id": request_id,
-        "method": "pane.report_agent",
-        "params": {
-            "pane_id": pane_id,
-            "source": source,
-            "agent": "vibe",
-            "state": action,
-            "seq": report_seq,
-        },
-    }
-    if agent_session_id:
-        request["params"]["agent_session_id"] = agent_session_id
 
+session_id = first_text("session_id", "sessionId")
+if action == "session" and session_id is None:
+    raise SystemExit(0)
+
+seq = time.time_ns()
+params = {
+    "pane_id": os.environ["HERDR_PANE_ID"],
+    "source": "herdr:vibe",
+    "agent": "vibe",
+    "seq": seq,
+}
+if action == "session":
+    method = "pane.report_agent_session"
+    params["agent_session_id"] = session_id
+    source = first_text("source")
+    if source is not None:
+        params["session_start_source"] = source
+else:
+    method = "pane.report_agent"
+    params["state"] = action
+    if session_id is not None:
+        params["agent_session_id"] = session_id
+
+request = json.dumps({"id": f"herdr:vibe:{seq}", "method": method, "params": params})
 try:
-    client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    client.settimeout(0.5)
-    client.connect(socket_path)
-    client.sendall((json.dumps(request) + "\n").encode())
-    try:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(0.5)
+        client.connect(os.environ["HERDR_SOCKET_PATH"])
+        client.sendall((request + "\n").encode())
         client.recv(4096)
-    except Exception:
-        pass
-    client.close()
 except Exception:
     pass
-PY
+' "$action" 2>/dev/null || true

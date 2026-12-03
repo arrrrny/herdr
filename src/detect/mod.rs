@@ -231,8 +231,8 @@ fn lookup_agent(name: &str) -> Option<Agent> {
         "letta" | "letta-code" | "letta code" => Some(Agent::Letta),
         "maki" => Some(Agent::Maki),
         "ziki" => Some(Agent::Ziki),
-        "vibe" | "vibe-cli" | "mistral-vibe" => Some(Agent::Vibe),
         "muse" | "muse-code" | "muse-cli" => Some(Agent::Muse),
+        "vibe" | "mistral-vibe" | "vibe-cli" => Some(Agent::Vibe),
         _ if is_muse_versioned_binary(name) => Some(Agent::Muse),
         _ => None,
     }
@@ -355,8 +355,8 @@ pub(crate) fn full_lifecycle_hook_authority(source: &str, agent_label: &str) -> 
             | ("herdr:opencode", "opencode")
             | ("herdr:kilo", "kilo")
             | ("herdr:kimi", "kimi")
-            | ("herdr:ziki", "ziki")
             | ("herdr:vibe", "vibe")
+            | ("herdr:ziki", "ziki")
     )
 }
 
@@ -1183,28 +1183,33 @@ mod tests {
     }
 
     #[test]
-    fn vibe_is_hook_authority_without_screen_manifest() {
+    fn vibe_is_full_lifecycle_hook_authority() {
         assert!(full_lifecycle_hook_authority("herdr:vibe", "vibe"));
-        // Screen detection for vibe needs live captured evidence and is tracked
-        // separately, so it must not claim a bundled manifest yet.
-        assert!(!Agent::SCREEN_MANIFEST_AGENTS.contains(&Agent::Vibe));
-        // Neighboring pairs must not accidentally gain authority.
+        // Vibe reports working, blocked and idle itself, so it must not be
+        // treated as a session-identity-only integration.
+        assert!(!session_identity_only_integration("herdr:vibe", "vibe"));
         assert!(!full_lifecycle_hook_authority("herdr:vibe", "kimi"));
+        assert!(!full_lifecycle_hook_authority("herdr:vibe2", "vibe"));
         assert!(!full_lifecycle_hook_authority("vibe", "vibe"));
-    }
-
-    #[test]
-    fn vibe_label_and_executable() {
-        assert_eq!(agent_label(Agent::Vibe), "vibe");
-        assert_eq!(interactive_agent_executable(Agent::Vibe), "vibe");
-        assert_eq!(identify_agent("vibe"), Some(Agent::Vibe));
-        assert_eq!(parse_agent_label("vibe"), Some(Agent::Vibe));
     }
 
     #[test]
     fn ziki_in_agent_enumerations() {
         assert!(Agent::ALL.contains(&Agent::Ziki));
         assert_eq!(Agent::ALL.len(), 26);
+    }
+
+    #[test]
+    fn vibe_is_identified_by_process_name_only() {
+        assert_eq!(parse_agent_label("vibe"), Some(Agent::Vibe));
+        assert_eq!(parse_agent_label("mistral-vibe"), Some(Agent::Vibe));
+        assert_eq!(parse_agent_label("vibe-cli"), Some(Agent::Vibe));
+        assert_eq!(agent_label(Agent::Vibe), "vibe");
+        assert_eq!(interactive_agent_executable(Agent::Vibe), "vibe");
+        assert!(Agent::ALL.contains(&Agent::Vibe));
+        // Vibe's state comes from its hooks, not a screen manifest, so it must
+        // not claim a manifest it does not bundle.
+        assert!(!Agent::SCREEN_MANIFEST_AGENTS.contains(&Agent::Vibe));
     }
 
     #[test]

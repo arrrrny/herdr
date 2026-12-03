@@ -76,56 +76,6 @@ pub(crate) fn uninstall_experimental_letta() -> io::Result<Vec<String>> {
     result
 }
 
-/// Experimental Vibe install that bypasses the frozen client endpoint
-/// `IntegrationTarget` enum. Fold into the agent registry when it lands.
-pub(crate) fn install_experimental_vibe() -> io::Result<Vec<String>> {
-    let result = install_vibe().map(|installed| {
-        vec![
-            format!(
-                "installed vibe integration hook to {}",
-                installed.hook_path.display()
-            ),
-            format!("ensured vibe hooks at {}", installed.config_path.display()),
-        ]
-    });
-    let outcome = if result.is_ok() { "ok" } else { "error" };
-    crate::logging::integration_action("install", "vibe", outcome);
-    result
-}
-
-/// Experimental Vibe uninstall counterpart.
-pub(crate) fn uninstall_experimental_vibe() -> io::Result<Vec<String>> {
-    let result = uninstall_vibe().map(|result| {
-        let mut messages = Vec::new();
-        if result.removed_hook_file {
-            messages.push(format!(
-                "removed vibe hook at {}",
-                result.hook_path.display()
-            ));
-        } else {
-            messages.push(format!(
-                "no vibe hook found at {}",
-                result.hook_path.display()
-            ));
-        }
-        if result.updated_config {
-            messages.push(format!(
-                "removed herdr vibe hook entries from {}",
-                result.config_path.display()
-            ));
-        } else {
-            messages.push(format!(
-                "no herdr vibe hook entries found in {}",
-                result.config_path.display()
-            ));
-        }
-        messages
-    });
-    let outcome = if result.is_ok() { "ok" } else { "error" };
-    crate::logging::integration_action("uninstall", "vibe", outcome);
-    result
-}
-
 fn install_target_inner(target: crate::api::schema::IntegrationTarget) -> io::Result<Vec<String>> {
     if !integration_target_supported(target) {
         return Err(io::Error::other(format!(
@@ -361,6 +311,19 @@ fn install_target_inner(target: crate::api::schema::IntegrationTarget) -> io::Re
                 ),
                 format!(
                     "registered grok hook config at {}",
+                    installed.config_path.display()
+                ),
+            ]
+        }
+        crate::api::schema::IntegrationTarget::Vibe => {
+            let installed = install_vibe()?;
+            vec![
+                format!(
+                    "installed vibe integration hook to {}",
+                    installed.hook_path.display()
+                ),
+                format!(
+                    "registered vibe hooks at {}",
                     installed.config_path.display()
                 ),
             ]
@@ -813,6 +776,33 @@ pub(crate) fn uninstall_target(
             } else {
                 messages.push(format!(
                     "no grok hook config found at {}",
+                    result.config_path.display()
+                ));
+            }
+            messages
+        }
+        crate::api::schema::IntegrationTarget::Vibe => {
+            let result = uninstall_vibe()?;
+            let mut messages = Vec::new();
+            if result.removed_hook_file {
+                messages.push(format!(
+                    "removed vibe hook at {}",
+                    result.hook_path.display()
+                ));
+            } else {
+                messages.push(format!(
+                    "no vibe hook found at {}",
+                    result.hook_path.display()
+                ));
+            }
+            if result.updated_config {
+                messages.push(format!(
+                    "removed herdr vibe hook entries from {}",
+                    result.config_path.display()
+                ));
+            } else {
+                messages.push(format!(
+                    "no herdr vibe hook entries found in {}",
                     result.config_path.display()
                 ));
             }

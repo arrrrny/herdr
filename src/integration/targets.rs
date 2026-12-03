@@ -13,12 +13,12 @@ use super::command::powershell_encoded_hook_command;
 #[cfg(not(windows))]
 use super::command::shell_single_quote;
 use super::config_edit::{
-    build_codex_config_with_hooks, build_kimi_config_with_hooks, build_vibe_config_with_hooks,
+    build_codex_config_with_hooks, build_kimi_config_with_hooks, build_vibe_hooks_config,
     ensure_command_hook, ensure_direct_command_hook, ensure_flat_command_hook,
     ensure_hermes_plugin_enabled, ensure_hooks_object, ensure_simple_command_hook,
     hooks_object_if_present, remove_direct_hook_commands, remove_flat_command_hook,
     remove_hermes_plugin_enabled, remove_hook_commands, remove_kimi_config_block,
-    remove_simple_command_hook, remove_vibe_config_block,
+    remove_simple_command_hook, remove_vibe_hooks_block,
 };
 use super::config_file::{check_config_targets, write_config};
 use super::env::{
@@ -64,8 +64,8 @@ use super::{
     OPENCODE_PLUGIN_INSTALL_NAME, OPENCODE_TUI_PLUGIN_ASSET, OPENCODE_TUI_PLUGIN_INSTALL_NAME,
     OPENCODE_TUI_PLUGIN_SPEC, PI_EXTENSION_ASSET, PI_EXTENSION_INSTALL_NAME, QODERCLI_HOOK_ASSET,
     QODERCLI_HOOK_EVENTS, QODERCLI_HOOK_INSTALL_NAME, QODERCLI_REMOVED_LIFECYCLE_HOOK_EVENTS,
-    QWEN_HOOK_ASSET, QWEN_HOOK_EVENTS, QWEN_HOOK_INSTALL_NAME, VIBE_HOOK_ASSET,
-    VIBE_HOOK_INSTALL_NAME,
+    QWEN_HOOK_ASSET, QWEN_HOOK_EVENTS, QWEN_HOOK_INSTALL_NAME, VIBE_HOOKS_CONFIG_INSTALL_NAME,
+    VIBE_HOOK_ASSET, VIBE_HOOK_INSTALL_NAME,
 };
 
 fn ensure_extension_dir(dir: &Path, agent: &str) -> io::Result<()> {
@@ -1768,6 +1768,77 @@ pub(crate) fn install_grok() -> io::Result<GrokInstallPaths> {
     })
 }
 
+pub(crate) fn install_vibe() -> io::Result<VibeInstallPaths> {
+    let dir = vibe_dir()?;
+    if !dir.is_dir() {
+        return Err(io::Error::other(format!(
+            "vibe config directory not found at {}. install vibe first",
+            dir.display()
+        )));
+    }
+
+    // `hooks.toml` is user-owned, so it is checked as a protected config
+    // before anything is written. The hook script lives in a Herdr-owned
+    // subdirectory so uninstall can remove it without guessing which files the
+    // user wrote.
+    check_config_targets(&dir, &[VIBE_HOOKS_CONFIG_INSTALL_NAME])?;
+
+    let hook_dir = dir.join("herdr");
+    fs::create_dir_all(&hook_dir)?;
+
+    let hook_path = hook_dir.join(VIBE_HOOK_INSTALL_NAME);
+    fs::write(&hook_path, VIBE_HOOK_ASSET)?;
+    make_executable(&hook_path)?;
+
+    let config_path = dir.join(VIBE_HOOKS_CONFIG_INSTALL_NAME);
+    let existing_config = if config_path.is_file() {
+        fs::read_to_string(&config_path)?
+    } else {
+        String::new()
+    };
+    let new_config = build_vibe_hooks_config(&existing_config, &hook_path);
+    if new_config != existing_config {
+        write_config(&config_path, new_config)?;
+    }
+
+    Ok(VibeInstallPaths {
+        hook_path,
+        config_path,
+    })
+}
+
+pub(crate) fn uninstall_vibe() -> io::Result<VibeUninstallResult> {
+    let dir = vibe_dir()?;
+    let hook_dir = dir.join("herdr");
+    let hook_path = hook_dir.join(VIBE_HOOK_INSTALL_NAME);
+    let config_path = dir.join(VIBE_HOOKS_CONFIG_INSTALL_NAME);
+    let mut updated_config = false;
+
+    if config_path.is_file() {
+        check_config_targets(&dir, &[VIBE_HOOKS_CONFIG_INSTALL_NAME])?;
+        let existing_config = fs::read_to_string(&config_path)?;
+        let new_config = remove_vibe_hooks_block(&existing_config);
+        if new_config != existing_config {
+            write_config(&config_path, new_config)?;
+            updated_config = true;
+        }
+    }
+
+    let removed_hook_file = remove_file_if_exists(&hook_path)?;
+    if removed_hook_file {
+        // Best effort: only succeeds when the Herdr-owned directory is empty,
+        // so anything the user put beside the script stays put.
+        let _ = fs::remove_dir(&hook_dir);
+    }
+
+    Ok(VibeUninstallResult {
+        hook_path,
+        config_path,
+        removed_hook_file,
+        updated_config,
+    })
+}
+
 pub(crate) fn uninstall_grok() -> io::Result<GrokUninstallResult> {
     let hooks_dir = grok_dir()?.join("hooks");
     let hook_path = hooks_dir.join(GROK_HOOK_INSTALL_NAME);
@@ -1782,67 +1853,5 @@ pub(crate) fn uninstall_grok() -> io::Result<GrokUninstallResult> {
         config_path,
         removed_hook_file,
         removed_config_file,
-    })
-}
-
-pub(crate) fn install_vibe() -> io::Result<VibeInstallPaths> {
-    let dir = vibe_dir()?;
-    check_config_targets(&dir, &["hooks.toml"])?;
-    if !dir.is_dir() {
-        return Err(io::Error::other(format!(
-            "vibe config directory not found at {}. install vibe cli first",
-            dir.display()
-        )));
-    }
-
-    // Vibe only reads hooks from ~/.vibe/hooks.toml, so the managed script lives
-    // in a Herdr-owned subdirectory beside it rather than in the config root.
-    let hook_dir = dir.join("herdr");
-    fs::create_dir_all(&hook_dir)?;
-
-    let hook_path = hook_dir.join(VIBE_HOOK_INSTALL_NAME);
-    fs::write(&hook_path, VIBE_HOOK_ASSET)?;
-    make_executable(&hook_path)?;
-
-    let config_path = dir.join("hooks.toml");
-    let existing_config = if config_path.is_file() {
-        fs::read_to_string(&config_path)?
-    } else {
-        String::new()
-    };
-    let new_config = build_vibe_config_with_hooks(&existing_config, &hook_path);
-    if new_config != existing_config {
-        write_config(&config_path, new_config)?;
-    }
-
-    Ok(VibeInstallPaths {
-        hook_path,
-        config_path,
-    })
-}
-
-pub(crate) fn uninstall_vibe() -> io::Result<VibeUninstallResult> {
-    let dir = vibe_dir()?;
-    check_config_targets(&dir, &["hooks.toml"])?;
-    let hook_path = dir.join("herdr").join(VIBE_HOOK_INSTALL_NAME);
-    let config_path = dir.join("hooks.toml");
-    let mut updated_config = false;
-
-    if config_path.is_file() {
-        let existing_config = fs::read_to_string(&config_path)?;
-        let new_config = remove_vibe_config_block(&existing_config);
-        if new_config != existing_config {
-            write_config(&config_path, new_config)?;
-            updated_config = true;
-        }
-    }
-
-    let removed_hook_file = remove_file_if_exists(&hook_path)?;
-
-    Ok(VibeUninstallResult {
-        hook_path,
-        config_path,
-        removed_hook_file,
-        updated_config,
     })
 }

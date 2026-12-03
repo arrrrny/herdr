@@ -8,7 +8,7 @@ use super::command::{hook_command, legacy_bash_hook_command};
 use super::file_ops::legacy_bash_hook_path;
 use super::{
     HERMES_PLUGIN_INSTALL_NAME, KIMI_CONFIG_BLOCK_BEGIN, KIMI_CONFIG_BLOCK_END, KIMI_HOOK_EVENTS,
-    VIBE_CONFIG_BLOCK_BEGIN, VIBE_CONFIG_BLOCK_END, VIBE_HOOK_EVENTS,
+    VIBE_HOOKS_BLOCK_BEGIN, VIBE_HOOKS_BLOCK_END, VIBE_HOOK_ENTRIES, VIBE_HOOK_TIMEOUT_SECONDS,
 };
 
 pub(crate) fn ensure_hooks_object<'a>(
@@ -853,6 +853,109 @@ pub(crate) fn build_codex_config_with_hooks(content: &str) -> String {
     join_toml_lines(lines, trailing_newline)
 }
 
+/// The Herdr-owned Vibe registration. Vibe keeps every hook in one
+/// user-owned `hooks.toml`, so the block is rebuilt from scratch on every
+/// install and the content outside the markers is never rewritten.
+pub(crate) fn build_vibe_hooks_config(content: &str, hook_path: &Path) -> String {
+    // Preserve the user's content byte-for-byte (including any trailing-newline
+    // run) and append the Herdr block behind a fixed two-newline separator that
+    // `remove_vibe_hooks_block` strips exactly, so install/uninstall round-trips.
+    let base = remove_vibe_hooks_block(content);
+    let mut result = String::with_capacity(base.len() + VIBE_HOOKS_BLOCK_END.len() + 256);
+    result.push_str(&base);
+    if !base.is_empty() {
+        result.push_str("\n\n");
+    }
+
+    result.push_str(VIBE_HOOKS_BLOCK_BEGIN);
+    result.push('\n');
+    for (name, hook_type, matcher, action) in VIBE_HOOK_ENTRIES {
+        result.push_str(&vibe_hook_table(
+            name, hook_type, matcher, hook_path, action,
+        ));
+    }
+    result.push_str(VIBE_HOOKS_BLOCK_END);
+    result.push('\n');
+    result
+}
+
+pub(crate) fn vibe_hook_table(
+    name: &str,
+    hook_type: &str,
+    matcher: Option<&str>,
+    hook_path: &Path,
+    action: &str,
+) -> String {
+    let command = hook_command(hook_path, Some(action));
+    let matcher = matcher
+        .map(|matcher| format!("match = {}\n", toml_basic_string(matcher)))
+        .unwrap_or_default();
+    format!(
+        "[[hooks]]\nname = {}\ntype = {}\n{matcher}command = {}\ntimeout = {:.1}\n\n",
+        toml_basic_string(name),
+        toml_basic_string(hook_type),
+        toml_basic_string(&command),
+        VIBE_HOOK_TIMEOUT_SECONDS
+    )
+}
+
+/// The Herdr-owned marker block exactly as it appears in `content`, without a
+/// trailing newline. `None` when the block is missing or unterminated.
+///
+/// Status compares this region rather than the whole file: a user is free to
+/// edit their own hooks, before or after the block, without making the Herdr
+/// registration look broken.
+pub(crate) fn vibe_hooks_block_section(content: &str) -> Option<String> {
+    let mut lines = Vec::new();
+    let mut in_block = false;
+    for line in content.lines() {
+        if !in_block {
+            if line.trim() == VIBE_HOOKS_BLOCK_BEGIN {
+                in_block = true;
+                lines.push(line);
+            }
+            continue;
+        }
+        lines.push(line);
+        if line.trim() == VIBE_HOOKS_BLOCK_END {
+            return Some(lines.join("\n"));
+        }
+    }
+    None
+}
+
+pub(crate) fn remove_vibe_hooks_block(content: &str) -> String {
+    // Exact inverse of `build_vibe_hooks_config`: remove the marker block plus
+    // the fixed two-newline separator the build inserts ahead of it, leaving
+    // every other byte (including the user's own trailing-newline run) intact.
+    let Some(begin_pos) = content.find(VIBE_HOOKS_BLOCK_BEGIN) else {
+        return content.to_string();
+    };
+    let after_begin = begin_pos + VIBE_HOOKS_BLOCK_BEGIN.len();
+    let Some(end_rel) = content[after_begin..].find(VIBE_HOOKS_BLOCK_END) else {
+        return content.to_string();
+    };
+    let mut block_end = after_begin + end_rel + VIBE_HOOKS_BLOCK_END.len();
+    if content[block_end..].starts_with('\n') {
+        block_end += 1;
+    }
+
+    // Strip the two separator newlines the build added immediately before the
+    // block. The user's own trailing newlines sit before these and are kept.
+    let bytes = content.as_bytes();
+    let mut prefix_end = begin_pos;
+    let mut stripped = 0;
+    while prefix_end > 0 && stripped < 2 && bytes[prefix_end - 1] == b'\n' {
+        prefix_end -= 1;
+        stripped += 1;
+    }
+
+    let mut result = String::with_capacity(content.len());
+    result.push_str(&content[..prefix_end]);
+    result.push_str(&content[block_end..]);
+    result
+}
+
 pub(crate) fn build_kimi_config_with_hooks(content: &str, hook_path: &Path) -> String {
     let mut result = remove_kimi_config_block(content)
         .trim_end_matches('\n')
@@ -887,92 +990,6 @@ pub(crate) fn kimi_hook_table(
         toml_basic_string(event),
         toml_basic_string(&command)
     )
-}
-
-/// Rewrites the Herdr-owned `[[hooks]]` block in Vibe's `hooks.toml`.
-///
-/// Vibe deduplicates hooks by `name` across the project and user files, so every
-/// Herdr entry carries a `herdr-vibe-` name and lives inside a marker block that
-/// uninstall removes wholesale; user hooks outside the block are preserved.
-pub(crate) fn build_vibe_config_with_hooks(content: &str, hook_path: &Path) -> String {
-    let mut result = remove_vibe_config_block(content)
-        .trim_end_matches('\n')
-        .to_string();
-    if !result.is_empty() {
-        result.push('\n');
-        result.push('\n');
-    }
-
-    result.push_str(VIBE_CONFIG_BLOCK_BEGIN);
-    result.push('\n');
-    for (event, matcher, action) in VIBE_HOOK_EVENTS {
-        result.push_str(&vibe_hook_table(event, matcher, hook_path, action));
-    }
-    result.push_str(VIBE_CONFIG_BLOCK_END);
-    result.push('\n');
-    result
-}
-
-pub(crate) fn vibe_hook_table(
-    event: &str,
-    matcher: Option<&str>,
-    hook_path: &Path,
-    action: &str,
-) -> String {
-    let command = hook_command(hook_path, Some(action));
-    let name = match matcher {
-        Some(matcher) => format!("herdr-vibe-{event}-{matcher}"),
-        None => format!("herdr-vibe-{event}"),
-    };
-    let matcher = matcher
-        .map(|matcher| format!("match = {}\n", toml_basic_string(matcher)))
-        .unwrap_or_default();
-    format!(
-        "[[hooks]]\nname = {}\ntype = {}\n{matcher}command = {}\ntimeout = 10\n\n",
-        toml_basic_string(&name),
-        toml_basic_string(event),
-        toml_basic_string(&command)
-    )
-}
-
-pub(crate) fn remove_vibe_config_block(content: &str) -> String {
-    remove_marker_block(content, VIBE_CONFIG_BLOCK_BEGIN, VIBE_CONFIG_BLOCK_END)
-}
-
-fn remove_marker_block(content: &str, begin: &str, end: &str) -> String {
-    let trailing_newline = content.ends_with('\n');
-    let mut lines = Vec::new();
-    let mut in_block = false;
-    let mut removed_block = false;
-
-    for line in content.lines() {
-        if line.trim() == begin {
-            in_block = true;
-            removed_block = true;
-            continue;
-        }
-        if in_block {
-            if line.trim() == end {
-                in_block = false;
-            }
-            continue;
-        }
-        lines.push(line.to_string());
-    }
-
-    if !removed_block {
-        return content.to_string();
-    }
-
-    let mut result = join_toml_lines(lines, trailing_newline);
-    while result.ends_with("\n\n") {
-        result.pop();
-    }
-    if result == "\n" {
-        String::new()
-    } else {
-        result
-    }
 }
 
 pub(crate) fn remove_kimi_config_block(content: &str) -> String {
