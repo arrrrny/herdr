@@ -8,6 +8,7 @@ use super::command::{hook_command, legacy_bash_hook_command};
 use super::file_ops::legacy_bash_hook_path;
 use super::{
     HERMES_PLUGIN_INSTALL_NAME, KIMI_CONFIG_BLOCK_BEGIN, KIMI_CONFIG_BLOCK_END, KIMI_HOOK_EVENTS,
+    VIBE_HOOKS_BLOCK_BEGIN, VIBE_HOOKS_BLOCK_END, VIBE_HOOK_ENTRIES, VIBE_HOOK_TIMEOUT_SECONDS,
 };
 
 pub(crate) fn ensure_hooks_object<'a>(
@@ -850,6 +851,86 @@ pub(crate) fn build_codex_config_with_hooks(content: &str) -> String {
     }
 
     join_toml_lines(lines, trailing_newline)
+}
+
+/// The Herdr-owned Vibe registration. Vibe keeps every hook in one
+/// user-owned `hooks.toml`, so the block is rebuilt from scratch on every
+/// install and the content outside the markers is never rewritten.
+pub(crate) fn build_vibe_hooks_config(content: &str, hook_path: &Path) -> String {
+    let mut result = remove_vibe_hooks_block(content)
+        .trim_end_matches('\n')
+        .to_string();
+    if !result.is_empty() {
+        result.push('\n');
+        result.push('\n');
+    }
+
+    result.push_str(VIBE_HOOKS_BLOCK_BEGIN);
+    result.push('\n');
+    for (name, hook_type, matcher, action) in VIBE_HOOK_ENTRIES {
+        result.push_str(&vibe_hook_table(
+            name, hook_type, matcher, hook_path, action,
+        ));
+    }
+    result.push_str(VIBE_HOOKS_BLOCK_END);
+    result.push('\n');
+    result
+}
+
+pub(crate) fn vibe_hook_table(
+    name: &str,
+    hook_type: &str,
+    matcher: Option<&str>,
+    hook_path: &Path,
+    action: &str,
+) -> String {
+    let command = hook_command(hook_path, Some(action));
+    let matcher = matcher
+        .map(|matcher| format!("match = {}\n", toml_basic_string(matcher)))
+        .unwrap_or_default();
+    format!(
+        "[[hooks]]\nname = {}\ntype = {}\n{matcher}command = {}\ntimeout = {:.1}\n\n",
+        toml_basic_string(name),
+        toml_basic_string(hook_type),
+        toml_basic_string(&command),
+        VIBE_HOOK_TIMEOUT_SECONDS
+    )
+}
+
+pub(crate) fn remove_vibe_hooks_block(content: &str) -> String {
+    let trailing_newline = content.ends_with('\n');
+    let mut lines = Vec::new();
+    let mut in_block = false;
+    let mut removed_block = false;
+
+    for line in content.lines() {
+        if line.trim() == VIBE_HOOKS_BLOCK_BEGIN {
+            in_block = true;
+            removed_block = true;
+            continue;
+        }
+        if in_block {
+            if line.trim() == VIBE_HOOKS_BLOCK_END {
+                in_block = false;
+            }
+            continue;
+        }
+        lines.push(line.to_string());
+    }
+
+    if !removed_block {
+        return content.to_string();
+    }
+
+    let mut result = join_toml_lines(lines, trailing_newline);
+    while result.ends_with("\n\n") {
+        result.pop();
+    }
+    if result == "\n" {
+        String::new()
+    } else {
+        result
+    }
 }
 
 pub(crate) fn build_kimi_config_with_hooks(content: &str, hook_path: &Path) -> String {

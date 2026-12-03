@@ -26,6 +26,7 @@ pub(crate) fn integration_target_label(
         crate::api::schema::IntegrationTarget::Mastracode => "mastracode",
         crate::api::schema::IntegrationTarget::AntigravityCli => "antigravity-cli",
         crate::api::schema::IntegrationTarget::Grok => "grok",
+        crate::api::schema::IntegrationTarget::Vibe => "vibe",
     }
 }
 
@@ -56,6 +57,7 @@ pub(crate) fn integration_target_command_names(
         crate::api::schema::IntegrationTarget::Mastracode => &["mastracode"],
         crate::api::schema::IntegrationTarget::AntigravityCli => &["agy"],
         crate::api::schema::IntegrationTarget::Grok => &["grok"],
+        crate::api::schema::IntegrationTarget::Vibe => &["vibe"],
     }
 }
 
@@ -85,6 +87,7 @@ pub(crate) fn integration_target_supported(target: crate::api::schema::Integrati
                 | crate::api::schema::IntegrationTarget::Cursor
                 | crate::api::schema::IntegrationTarget::Mastracode
                 | crate::api::schema::IntegrationTarget::Grok
+                | crate::api::schema::IntegrationTarget::Vibe
         )
     }
 
@@ -404,7 +407,7 @@ fn integration_specs() -> [(
     crate::api::schema::IntegrationTarget,
     io::Result<PathBuf>,
     u32,
-); 17] {
+); 18] {
     [
         (
             crate::api::schema::IntegrationTarget::Pi,
@@ -497,6 +500,11 @@ fn integration_specs() -> [(
             grok_dir().map(|dir| dir.join("hooks").join(super::GROK_HOOK_INSTALL_NAME)),
             super::GROK_INTEGRATION_VERSION,
         ),
+        (
+            crate::api::schema::IntegrationTarget::Vibe,
+            vibe_dir().map(|dir| dir.join("herdr").join(super::VIBE_HOOK_INSTALL_NAME)),
+            super::VIBE_INTEGRATION_VERSION,
+        ),
     ]
 }
 
@@ -535,6 +543,22 @@ pub(crate) fn print_outdated_update_notice() -> bool {
         integration_update_instructions(&targets).replace('`', "")
     );
     true
+}
+
+/// Whether the Herdr-owned `hooks.toml` registration exactly matches the
+/// installed integration. Vibe only runs a hook the file registers, so a
+/// current hook script with a missing or drifted block is a nonfunctional
+/// install: report it as outdated so `herdr integration status` flags it and a
+/// reinstall rewrites the block.
+fn vibe_hooks_registration_is_valid(hook_path: &Path) -> bool {
+    let Some(vibe_home) = hook_path.parent().and_then(Path::parent) else {
+        return false;
+    };
+    fs::read_to_string(vibe_home.join(super::VIBE_HOOKS_CONFIG_INSTALL_NAME))
+        .ok()
+        .is_some_and(|content| {
+            super::config_edit::build_vibe_hooks_config(&content, hook_path) == content
+        })
 }
 
 /// Whether the Herdr-owned Grok hook config exactly matches the installed
@@ -612,6 +636,12 @@ pub(crate) fn integration_status_at(
     if target == crate::api::schema::IntegrationTarget::Grok
         && state == super::IntegrationStatusKind::Current
         && !grok_hook_config_is_valid(&path)
+    {
+        state = super::IntegrationStatusKind::Outdated;
+    }
+    if target == crate::api::schema::IntegrationTarget::Vibe
+        && state == super::IntegrationStatusKind::Current
+        && !vibe_hooks_registration_is_valid(&path)
     {
         state = super::IntegrationStatusKind::Outdated;
     }

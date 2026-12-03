@@ -279,6 +279,20 @@ pub(crate) struct HermesUninstallResult {
 }
 
 #[derive(Debug)]
+pub(crate) struct VibeInstallPaths {
+    pub hook_path: PathBuf,
+    pub config_path: PathBuf,
+}
+
+#[derive(Debug)]
+pub(crate) struct VibeUninstallResult {
+    pub hook_path: PathBuf,
+    pub config_path: PathBuf,
+    pub removed_hook_file: bool,
+    pub updated_config: bool,
+}
+
+#[derive(Debug)]
 pub(crate) struct AntigravityCliInstallPaths {
     pub hook_path: PathBuf,
     pub hooks_path: PathBuf,

@@ -13,6 +13,8 @@ use super::*;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::api::schema::IntegrationTarget;
+
 use serde_json::{json, Map, Value};
 
 #[test]
@@ -146,6 +148,7 @@ fn clear_integration_path_env() {
     std::env::remove_var(ANTIGRAVITY_CLI_CONFIG_DIR_ENV_VAR);
     std::env::remove_var(GROK_CONFIG_DIR_ENV_VAR);
     std::env::remove_var(GROK_HOME_ENV_VAR);
+    std::env::remove_var(VIBE_HOME_ENV_VAR);
 }
 
 fn kimi_hook_command(hook_path: &Path, action: &str) -> String {
@@ -5496,4 +5499,278 @@ fn combined_login_shell_path_round_trips_parse_login_shell_path() {
         combined.as_deref(),
         Some("/opt/homebrew/bin:/usr/local/bin:/usr/bin")
     );
+}
+
+fn vibe_hook_command(hook_path: &Path, action: &str) -> String {
+    hook_command(hook_path, Some(action))
+}
+
+fn vibe_hooks(config: &str) -> Vec<toml::Value> {
+    toml::from_str::<toml::Value>(config)
+        .expect("vibe hooks.toml parses")
+        .get("hooks")
+        .and_then(toml::Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn assert_vibe_hook(
+    config: &str,
+    hook_path: &Path,
+    name: &str,
+    hook_type: &str,
+    matcher: Option<&str>,
+    action: &str,
+) {
+    let command = vibe_hook_command(hook_path, action);
+    let hooks = vibe_hooks(config);
+    assert!(
+        hooks.iter().any(|hook| {
+            hook.get("name").and_then(toml::Value::as_str) == Some(name)
+                && hook.get("type").and_then(toml::Value::as_str) == Some(hook_type)
+                && hook.get("match").and_then(toml::Value::as_str) == matcher
+                && hook.get("command").and_then(toml::Value::as_str) == Some(command.as_str())
+                && hook.get("timeout").and_then(toml::Value::as_float) == Some(10.0)
+        }),
+        "missing vibe hook {name} ({hook_type}, {matcher:?}) -> {action}"
+    );
+}
+
+#[test]
+fn vibe_dir_honors_vibe_home() {
+    let _lock = integration_env_lock();
+    let base = unique_base();
+
+    let custom = base.join("custom-vibe");
+    std::env::set_var(VIBE_HOME_ENV_VAR, &custom);
+    assert_eq!(vibe_dir().unwrap(), custom);
+
+    std::env::remove_var(VIBE_HOME_ENV_VAR);
+    let home = base.join("home");
+    fs::create_dir_all(&home).unwrap();
+    std::env::set_var("HOME", &home);
+    assert_eq!(vibe_dir().unwrap(), home.join(".vibe"));
+
+    std::env::remove_var("HOME");
+    let _ = fs::remove_dir_all(base);
+}
+
+#[test]
+fn vibe_hook_entries_name_and_scope() {
+    let mut names = std::collections::HashSet::new();
+    for (name, hook_type, matcher, action) in VIBE_HOOK_ENTRIES {
+        assert!(
+            names.insert(name),
+            "duplicate vibe hook name: {name} ({hook_type})"
+        );
+        assert!(!name.is_empty() && !hook_type.is_empty() && !action.is_empty());
+        // Vibe also fires these events for subagents, so the per-turn entries
+        // must be scoped to the main agent or a subagent's turn would mark the
+        // pane idle while the main agent still works.
+        if matches!(hook_type, "pre_agent" | "post_agent") {
+            assert_eq!(matcher, Some("main"), "{hook_type} must be main-scoped");
+        }
+    }
+    assert_eq!(names.len(), VIBE_HOOK_ENTRIES.len());
+}
+
+#[test]
+fn build_vibe_hooks_config_registers_every_event_once() {
+    let hook_path = Path::new("/home/user/.vibe/herdr/herdr-agent-state.sh");
+    let config = build_vibe_hooks_config("", hook_path);
+
+    assert!(config.contains(VIBE_HOOKS_BLOCK_BEGIN));
+    assert!(config.contains(VIBE_HOOKS_BLOCK_END));
+    assert_eq!(vibe_hooks(&config).len(), VIBE_HOOK_ENTRIES.len());
+    for (name, hook_type, matcher, action) in VIBE_HOOK_ENTRIES {
+        assert_vibe_hook(&config, hook_path, name, hook_type, matcher, action);
+    }
+}
+
+#[test]
+fn remove_vibe_hooks_block_restores_the_original_content() {
+    let hook_path = Path::new("/home/user/.vibe/herdr/herdr-agent-state.sh");
+    let user_config = "[[hooks]]\nname = \"lint\"\ntype = \"post_agent\"\ncommand = \"eslint\"\n";
+
+    let installed = build_vibe_hooks_config(user_config, hook_path);
+    assert_eq!(remove_vibe_hooks_block(&installed), user_config);
+    // A config with no Herdr block is left exactly as it is.
+    assert_eq!(remove_vibe_hooks_block(user_config), user_config);
+    assert_eq!(remove_vibe_hooks_block(""), "");
+}
+
+#[test]
+fn vibe_registry_entry() {
+    assert_eq!(integration_target_label(IntegrationTarget::Vibe), "vibe");
+    assert_eq!(
+        integration_target_command_names(IntegrationTarget::Vibe),
+        &["vibe"]
+    );
+    assert_eq!(IntegrationTarget::ALL.len(), 18);
+    assert!(IntegrationTarget::ALL.contains(&IntegrationTarget::Vibe));
+    assert!(integration_target_supported(IntegrationTarget::Vibe));
+}
+
+#[test]
+fn install_vibe_writes_hook_and_hooks_toml() {
+    let _lock = integration_env_lock();
+    let base = unique_base();
+    let vibe_home = base.join(".vibe");
+    fs::create_dir_all(&vibe_home).unwrap();
+    std::env::set_var(VIBE_HOME_ENV_VAR, &vibe_home);
+
+    let installed = install_vibe().unwrap();
+
+    let hook_path = vibe_home.join("herdr").join(VIBE_HOOK_INSTALL_NAME);
+    let config_path = vibe_home.join(VIBE_HOOKS_CONFIG_INSTALL_NAME);
+    assert_eq!(installed.hook_path, hook_path);
+    assert_eq!(installed.config_path, config_path);
+    assert_eq!(fs::read_to_string(&hook_path).unwrap(), VIBE_HOOK_ASSET);
+
+    let config = fs::read_to_string(&config_path).unwrap();
+    assert_eq!(vibe_hooks(&config).len(), VIBE_HOOK_ENTRIES.len());
+    for (name, hook_type, matcher, action) in VIBE_HOOK_ENTRIES {
+        assert_vibe_hook(&config, &hook_path, name, hook_type, matcher, action);
+    }
+
+    let status = integration_status_at(
+        IntegrationTarget::Vibe,
+        hook_path.clone(),
+        VIBE_INTEGRATION_VERSION,
+    );
+    assert_eq!(status.state, IntegrationStatusKind::Current);
+
+    assert!(parse_integration_version(VIBE_HOOK_ASSET) == Some(VIBE_INTEGRATION_VERSION));
+
+    std::env::remove_var(VIBE_HOME_ENV_VAR);
+    let _ = fs::remove_dir_all(base);
+}
+
+#[test]
+fn install_vibe_preserves_user_hooks_and_is_idempotent() {
+    let _lock = integration_env_lock();
+    let base = unique_base();
+    let vibe_home = base.join(".vibe");
+    fs::create_dir_all(&vibe_home).unwrap();
+    std::env::set_var(VIBE_HOME_ENV_VAR, &vibe_home);
+
+    let user_hooks =
+        "[[hooks]]\nname = \"lint\"\ntype = \"post_agent\"\ncommand = \"eslint --quiet .\"\n";
+    let config_path = vibe_home.join(VIBE_HOOKS_CONFIG_INSTALL_NAME);
+    fs::write(&config_path, user_hooks).unwrap();
+
+    install_vibe().unwrap();
+    let once = fs::read_to_string(&config_path).unwrap();
+    install_vibe().unwrap();
+    let twice = fs::read_to_string(&config_path).unwrap();
+
+    assert_eq!(once, twice, "installing twice must not stack Herdr blocks");
+    assert_eq!(once.matches(VIBE_HOOKS_BLOCK_BEGIN).count(), 1);
+    assert!(twice.contains(user_hooks.trim_end()));
+    assert_eq!(vibe_hooks(&twice).len(), VIBE_HOOK_ENTRIES.len() + 1);
+
+    std::env::remove_var(VIBE_HOME_ENV_VAR);
+    let _ = fs::remove_dir_all(base);
+}
+
+#[test]
+fn uninstall_vibe_removes_only_herdr_content() {
+    let _lock = integration_env_lock();
+    let base = unique_base();
+    let vibe_home = base.join(".vibe");
+    fs::create_dir_all(&vibe_home).unwrap();
+    std::env::set_var(VIBE_HOME_ENV_VAR, &vibe_home);
+
+    let user_hooks =
+        "[[hooks]]\nname = \"lint\"\ntype = \"post_agent\"\ncommand = \"eslint --quiet .\"\n";
+    let config_path = vibe_home.join(VIBE_HOOKS_CONFIG_INSTALL_NAME);
+    fs::write(&config_path, user_hooks).unwrap();
+
+    install_vibe().unwrap();
+    let result = uninstall_vibe().unwrap();
+
+    assert!(result.removed_hook_file);
+    assert!(result.updated_config);
+    assert!(!result.hook_path.is_file());
+    assert_eq!(fs::read_to_string(&config_path).unwrap(), user_hooks);
+
+    // Uninstalling again is a no-op.
+    let again = uninstall_vibe().unwrap();
+    assert!(!again.removed_hook_file);
+    assert!(!again.updated_config);
+
+    std::env::remove_var(VIBE_HOME_ENV_VAR);
+    let _ = fs::remove_dir_all(base);
+}
+
+#[test]
+fn install_vibe_errors_when_config_dir_missing() {
+    let _lock = integration_env_lock();
+    let base = unique_base();
+    // Deliberately do not create the Vibe home: the installer must refuse
+    // instead of conjuring a config dir for an agent that is not installed.
+    let missing = base.join(".vibe");
+    std::env::set_var(VIBE_HOME_ENV_VAR, &missing);
+
+    let err = install_vibe().unwrap_err().to_string();
+    assert!(
+        err.contains("vibe config directory not found"),
+        "unexpected error: {err}"
+    );
+    assert!(!missing.exists(), "a failed install must write nothing");
+
+    std::env::remove_var(VIBE_HOME_ENV_VAR);
+    let _ = fs::remove_dir_all(base);
+}
+
+#[test]
+fn vibe_status_reports_needs_repair_without_the_hooks_block() {
+    let _lock = integration_env_lock();
+    let base = unique_base();
+    let vibe_home = base.join(".vibe");
+    fs::create_dir_all(&vibe_home).unwrap();
+    std::env::set_var(VIBE_HOME_ENV_VAR, &vibe_home);
+
+    let installed = install_vibe().unwrap();
+    fs::write(&installed.config_path, "[[hooks]]\nname = \"lint\"\n").unwrap();
+
+    let status = integration_status_at(
+        IntegrationTarget::Vibe,
+        installed.hook_path.clone(),
+        VIBE_INTEGRATION_VERSION,
+    );
+    assert_eq!(status.state, IntegrationStatusKind::Outdated);
+    assert_eq!(status.installed_version, Some(VIBE_INTEGRATION_VERSION));
+
+    std::env::remove_var(VIBE_HOME_ENV_VAR);
+    let _ = fs::remove_dir_all(base);
+}
+
+#[test]
+fn vibe_status_reports_outdated_scripts() {
+    let _lock = integration_env_lock();
+    let base = unique_base();
+    let vibe_home = base.join(".vibe");
+    let hook_dir = vibe_home.join("herdr");
+    fs::create_dir_all(&hook_dir).unwrap();
+    let hook_path = hook_dir.join(VIBE_HOOK_INSTALL_NAME);
+    std::env::set_var(VIBE_HOME_ENV_VAR, &vibe_home);
+
+    fs::write(&hook_path, "#!/bin/sh\n# HERDR_INTEGRATION_VERSION=0\n").unwrap();
+    let status = integration_status_at(
+        IntegrationTarget::Vibe,
+        hook_path.clone(),
+        VIBE_INTEGRATION_VERSION,
+    );
+    assert_eq!(status.state, IntegrationStatusKind::Outdated);
+    assert_eq!(status.installed_version, Some(0));
+
+    // A current script whose registration is intact stays current.
+    install_vibe().unwrap();
+    let current =
+        integration_status_at(IntegrationTarget::Vibe, hook_path, VIBE_INTEGRATION_VERSION);
+    assert_eq!(current.state, IntegrationStatusKind::Current);
+
+    std::env::remove_var(VIBE_HOME_ENV_VAR);
+    let _ = fs::remove_dir_all(base);
 }

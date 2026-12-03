@@ -350,6 +350,7 @@ pub(crate) fn full_lifecycle_hook_authority(source: &str, agent_label: &str) -> 
             | ("herdr:opencode", "opencode")
             | ("herdr:kilo", "kilo")
             | ("herdr:kimi", "kimi")
+            | ("herdr:vibe", "vibe")
             | ("herdr:ziki", "ziki")
     )
 }
@@ -1173,6 +1174,17 @@ mod tests {
         assert!(!full_lifecycle_hook_authority("herdr:ziki", "kimi"));
         assert!(!full_lifecycle_hook_authority("herdr:ziki2", "ziki"));
         assert!(!full_lifecycle_hook_authority("ziki", "ziki"));
+    }
+
+    #[test]
+    fn vibe_is_full_lifecycle_hook_authority() {
+        assert!(full_lifecycle_hook_authority("herdr:vibe", "vibe"));
+        // Vibe reports working, blocked and idle itself, so it must not be
+        // treated as a session-identity-only integration.
+        assert!(!session_identity_only_integration("herdr:vibe", "vibe"));
+        assert!(!full_lifecycle_hook_authority("herdr:vibe", "kimi"));
+        assert!(!full_lifecycle_hook_authority("herdr:vibe2", "vibe"));
+        assert!(!full_lifecycle_hook_authority("vibe", "vibe"));
     }
 
     #[test]

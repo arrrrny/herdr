@@ -24,6 +24,9 @@ pub(crate) const GROK_CONFIG_DIR_ENV_VAR: &str = "GROK_CONFIG_DIR";
 /// `$GROK_HOME/config.toml` and `$GROK_HOME/auth.json`).
 pub(crate) const GROK_HOME_ENV_VAR: &str = "GROK_HOME";
 pub(crate) const HERMES_HOME_ENV_VAR: &str = "HERMES_HOME";
+/// Vibe's own home override (`~/.vibe` by default), which holds `hooks.toml`
+/// and the rest of the user's Vibe state.
+pub(crate) const VIBE_HOME_ENV_VAR: &str = "VIBE_HOME";
 pub(crate) const OPENCODE_CONFIG_DIR_ENV_VAR: &str = "OPENCODE_CONFIG_DIR";
 
 pub(crate) fn apply_pane_base_env(cmd: &mut CommandBuilder) {
@@ -62,6 +65,10 @@ pub(crate) fn claude_dir() -> io::Result<PathBuf> {
 
 pub(crate) fn codex_dir() -> io::Result<PathBuf> {
     config_dir_from_env_or_home(CODEX_HOME_ENV_VAR, &[".codex"])
+}
+
+pub(crate) fn vibe_dir() -> io::Result<PathBuf> {
+    config_dir_from_env_or_home(VIBE_HOME_ENV_VAR, &[".vibe"])
 }
 
 pub(crate) fn kimi_dir() -> io::Result<PathBuf> {

@@ -255,6 +255,11 @@ mod tests {
             Some("f5e4a3e01453ae7b188f127ce951c12c20e0bebcc17cc364eeb6d1a01fd5bf81")
         );
 
+        // `integration.install` was re-frozen once, when the append-only
+        // `IntegrationTarget` enum gained `vibe` (herdr#102). No existing
+        // variant changed or was reordered, and an old client never sends the
+        // new value, so the generation-1 codec stays compatible; nothing else
+        // in the fixture moved.
         assert_eq!(
             actual, expected,
             "an existing endpoint method changed shape; add load-bearing behavior as a new advertised method or explicitly gate new fields"

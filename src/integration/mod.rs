@@ -321,6 +321,46 @@ const GROK_HOOK_ASSET: &str = if cfg!(windows) {
     include_str!("assets/grok/herdr-agent-state.sh")
 };
 const GROK_INTEGRATION_VERSION: u32 = 3;
+const VIBE_HOOK_INSTALL_NAME: &str = if cfg!(windows) {
+    "herdr-agent-state.ps1"
+} else {
+    "herdr-agent-state.sh"
+};
+const VIBE_HOOK_ASSET: &str = if cfg!(windows) {
+    include_str!("assets/vibe/herdr-agent-state.ps1")
+} else {
+    include_str!("assets/vibe/herdr-agent-state.sh")
+};
+const VIBE_INTEGRATION_VERSION: u32 = 1;
+/// Vibe keeps every hook in `<vibe home>/hooks.toml`, a user-owned file, so
+/// Herdr owns only the marker block inside it.
+const VIBE_HOOKS_CONFIG_INSTALL_NAME: &str = "hooks.toml";
+const VIBE_HOOKS_BLOCK_BEGIN: &str = "# >>> herdr vibe integration";
+const VIBE_HOOKS_BLOCK_END: &str = "# <<< herdr vibe integration";
+const VIBE_HOOK_TIMEOUT_SECONDS: f32 = 10.0;
+/// `(name, hook type, match, action)`. `pre_agent` and `post_agent` are scoped
+/// to `main` because Vibe fires them for subagents too: an unscoped entry would
+/// mark the pane idle while the main agent is still working. Per-tool events
+/// are deliberately absent — they fire once per tool call, and the approval
+/// notification already covers the blocked state.
+const VIBE_HOOK_ENTRIES: [(&str, &str, Option<&str>, &str); 6] = [
+    ("herdr-session-start", "session_start", None, "session"),
+    ("herdr-pre-agent", "pre_agent", Some("main"), "working"),
+    ("herdr-post-agent", "post_agent", Some("main"), "idle"),
+    (
+        "herdr-turn-blocked",
+        "notification",
+        Some("re:approval_requested|question_asked"),
+        "blocked",
+    ),
+    (
+        "herdr-turn-idle",
+        "notification",
+        Some("re:turn_completed|turn_failed"),
+        "idle",
+    ),
+    ("herdr-session-end", "session_end", None, "idle"),
+];
 
 pub(crate) const INSTALL_WARNING_PREFIX: &str = "warning:";
 
