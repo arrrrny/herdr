@@ -467,6 +467,18 @@ mod tests {
     }
 
     #[test]
+    fn vibe_resume_uses_the_documented_dash_resume_flag() {
+        // `vibe --resume <id>` takes the short id shown by /sessions.
+        let session_ref = AgentSessionRef::id("vibe-session").unwrap();
+        assert_eq!(
+            plan("herdr:vibe", "vibe", &session_ref).unwrap().argv,
+            argv(&["vibe", "--resume", "vibe-session"])
+        );
+        assert!(is_official_agent_source("herdr:vibe", "vibe"));
+        assert!(!is_reserved_native_state_source("herdr:vibe", "vibe"));
+    }
+
+    #[test]
     fn planner_allows_supported_agents() {
         let pi_session = absolute_test_path("pi-session.jsonl");
         let omp_session = absolute_test_path("omp-session.jsonl");

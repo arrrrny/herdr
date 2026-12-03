@@ -5301,6 +5301,44 @@ mod tests {
     }
 
     #[test]
+    fn vibe_session_start_sources_replace_the_session_ref() {
+        // Vibe reports its own `source` on `session_start`: startup, resume,
+        // clear after /clear, or fork after a rewind.
+        for source in ["startup", "resume", "clear", "fork"] {
+            let mut terminal = test_terminal();
+            terminal.set_detected_state(Some(Agent::Vibe), AgentState::Idle);
+            terminal
+                .set_agent_session_ref_for_session_start(
+                    "herdr:vibe".into(),
+                    "vibe".into(),
+                    crate::agent_resume::AgentSessionRef::id("vibe-old"),
+                    Some(30),
+                    Some("startup".into()),
+                )
+                .expect("initial session should be accepted");
+
+            let mutation = terminal
+                .set_agent_session_ref_for_session_start(
+                    "herdr:vibe".into(),
+                    "vibe".into(),
+                    crate::agent_resume::AgentSessionRef::id("vibe-new"),
+                    Some(31),
+                    Some(source.into()),
+                )
+                .unwrap_or_else(|| panic!("{source} should replace the vibe session"));
+
+            assert!(mutation.session_ref_changed);
+            assert_eq!(
+                terminal
+                    .persisted_agent_session
+                    .as_ref()
+                    .map(|session| session.session_ref.value.as_str()),
+                Some("vibe-new")
+            );
+        }
+    }
+
+    #[test]
     fn grok_new_session_ref_replaces_existing_session_ref() {
         let mut terminal = test_terminal();
         terminal

@@ -275,6 +275,24 @@ Herdr uses `~/.letta`. The config directory must already exist. Install writes `
 
 Herdr resumes named conversations with `letta --conversation <id>`. It records the default conversation as `default:<agent-id>` and resumes it with `letta --conversation default --agent <agent-id>`.
 
+## Vibe CLI
+
+Vibe CLI integration installation is experimental and CLI-only. It is not listed in the Settings integration screen or the JSON integration API. `herdr integration status` reports it as `vibe (experimental)`. Agent detection and `herdr agent start --kind vibe` are supported independently of this installation restriction.
+
+Install the Vibe hook:
+
+```bash
+herdr integration install vibe
+```
+
+The hook reports Vibe's lifecycle state and session identity to Herdr for authoritative `idle`, `working`, and `blocked` status and native restore. Vibe has no screen manifest fallback; state comes from the hook while Vibe runs inside a Herdr pane.
+
+Herdr uses `~/.vibe`, or `$VIBE_HOME` when set. The config directory must already exist. Install writes `herdr/herdr-agent-state.sh` (`herdr/herdr-agent-state.ps1` on Windows) and registers Herdr-owned `[[hooks]]` entries in a marker block inside `hooks.toml`, preserving your own hooks. Uninstall removes exactly that block and the managed script.
+
+`session_start` reports the session identity with Vibe's own `source` (`startup`, `resume`, `clear`, or `fork`). `pre_agent`, `pre_tool`, `post_tool`, and `post_llm` report working; the `notification` types `approval_requested` and `question_asked` report blocked, while `turn_completed` and `turn_failed` report idle; `post_agent` and `session_end` close the turn.
+
+Herdr resumes stored Vibe sessions with `vibe --resume <id>`.
+
 ## Cursor Agent CLI
 
 Install the Cursor Agent CLI hook:
