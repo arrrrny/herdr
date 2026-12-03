@@ -37,7 +37,13 @@ $expectedEvents = @{
 if ($null -eq $event -or $expectedEvents[$Action] -notcontains $event) { exit 0 }
 
 if ($event -eq "notification") {
-    $notificationType = if ($payload.notification_type -is [string]) { $payload.notification_type } else { $null }
+    $notificationType = if ($payload.notification_type -is [string]) {
+        $payload.notification_type
+    } elseif ($payload.notificationType -is [string]) {
+        $payload.notificationType
+    } else {
+        $null
+    }
     $blockedTypes = @("approval_requested", "question_asked")
     $idleTypes = @("turn_completed", "turn_failed")
     if ($Action -eq "blocked" -and $blockedTypes -notcontains $notificationType) { exit 0 }

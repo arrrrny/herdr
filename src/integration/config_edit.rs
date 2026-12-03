@@ -857,12 +857,14 @@ pub(crate) fn build_codex_config_with_hooks(content: &str) -> String {
 /// user-owned `hooks.toml`, so the block is rebuilt from scratch on every
 /// install and the content outside the markers is never rewritten.
 pub(crate) fn build_vibe_hooks_config(content: &str, hook_path: &Path) -> String {
-    let mut result = remove_vibe_hooks_block(content)
-        .trim_end_matches('\n')
-        .to_string();
-    if !result.is_empty() {
-        result.push('\n');
-        result.push('\n');
+    // Preserve the user's content byte-for-byte (including any trailing-newline
+    // run) and append the Herdr block behind a fixed two-newline separator that
+    // `remove_vibe_hooks_block` strips exactly, so install/uninstall round-trips.
+    let base = remove_vibe_hooks_block(content);
+    let mut result = String::with_capacity(base.len() + VIBE_HOOKS_BLOCK_END.len() + 256);
+    result.push_str(&base);
+    if !base.is_empty() {
+        result.push_str("\n\n");
     }
 
     result.push_str(VIBE_HOOKS_BLOCK_BEGIN);
@@ -923,39 +925,35 @@ pub(crate) fn vibe_hooks_block_section(content: &str) -> Option<String> {
 }
 
 pub(crate) fn remove_vibe_hooks_block(content: &str) -> String {
-    let trailing_newline = content.ends_with('\n');
-    let mut lines = Vec::new();
-    let mut in_block = false;
-    let mut removed_block = false;
-
-    for line in content.lines() {
-        if line.trim() == VIBE_HOOKS_BLOCK_BEGIN {
-            in_block = true;
-            removed_block = true;
-            continue;
-        }
-        if in_block {
-            if line.trim() == VIBE_HOOKS_BLOCK_END {
-                in_block = false;
-            }
-            continue;
-        }
-        lines.push(line.to_string());
-    }
-
-    if !removed_block {
+    // Exact inverse of `build_vibe_hooks_config`: remove the marker block plus
+    // the fixed two-newline separator the build inserts ahead of it, leaving
+    // every other byte (including the user's own trailing-newline run) intact.
+    let Some(begin_pos) = content.find(VIBE_HOOKS_BLOCK_BEGIN) else {
         return content.to_string();
+    };
+    let after_begin = begin_pos + VIBE_HOOKS_BLOCK_BEGIN.len();
+    let Some(end_rel) = content[after_begin..].find(VIBE_HOOKS_BLOCK_END) else {
+        return content.to_string();
+    };
+    let mut block_end = after_begin + end_rel + VIBE_HOOKS_BLOCK_END.len();
+    if content[block_end..].starts_with('\n') {
+        block_end += 1;
     }
 
-    let mut result = join_toml_lines(lines, trailing_newline);
-    while result.ends_with("\n\n") {
-        result.pop();
+    // Strip the two separator newlines the build added immediately before the
+    // block. The user's own trailing newlines sit before these and are kept.
+    let bytes = content.as_bytes();
+    let mut prefix_end = begin_pos;
+    let mut stripped = 0;
+    while prefix_end > 0 && stripped < 2 && bytes[prefix_end - 1] == b'\n' {
+        prefix_end -= 1;
+        stripped += 1;
     }
-    if result == "\n" {
-        String::new()
-    } else {
-        result
-    }
+
+    let mut result = String::with_capacity(content.len());
+    result.push_str(&content[..prefix_end]);
+    result.push_str(&content[block_end..]);
+    result
 }
 
 pub(crate) fn build_kimi_config_with_hooks(content: &str, hook_path: &Path) -> String {

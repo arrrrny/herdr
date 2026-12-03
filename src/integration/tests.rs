@@ -5600,6 +5600,22 @@ fn remove_vibe_hooks_block_restores_the_original_content() {
 }
 
 #[test]
+fn vibe_hooks_config_preserves_trailing_blank_lines() {
+    let hook_path = Path::new("/home/user/.vibe/herdr/herdr-agent-state.sh");
+    // A user file ending in an intentional blank-line run must round-trip
+    // byte-for-byte (FR-003), not be normalized to a single trailing newline.
+    let user_config =
+        "[[hooks]]\nname = \"lint\"\ntype = \"post_agent\"\ncommand = \"eslint\"\n\n\n";
+
+    let installed = build_vibe_hooks_config(user_config, hook_path);
+    assert_eq!(remove_vibe_hooks_block(&installed), user_config);
+    // A file with no trailing newline is also restored exactly.
+    let no_trailing = "[[hooks]]\nname = \"lint\"\ntype = \"post_agent\"\ncommand = \"eslint\"";
+    let installed = build_vibe_hooks_config(no_trailing, hook_path);
+    assert_eq!(remove_vibe_hooks_block(&installed), no_trailing);
+}
+
+#[test]
 fn vibe_registry_entry() {
     assert_eq!(integration_target_label(IntegrationTarget::Vibe), "vibe");
     assert_eq!(

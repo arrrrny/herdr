@@ -55,7 +55,7 @@ event = first_text("hook_event_name", "hookEventName")
 if event is None or event not in expected_events[action]:
     raise SystemExit(0)
 
-notification_type = first_text("notification_type")
+notification_type = first_text("notification_type", "notificationType")
 if event == "notification":
     notification_types = {
         "blocked": {"approval_requested", "question_asked"},
