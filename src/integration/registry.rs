@@ -683,28 +683,6 @@ pub(crate) fn experimental_letta_integration_status() -> Option<super::Experimen
     })
 }
 
-/// Vibe is deliberately kept out of the frozen client endpoint
-/// `IntegrationTarget` enum (the Letta precedent) so published generation-1
-/// clients never receive an unknown variant. It is installable and reportable as
-/// an experimental CLI-only target until the agent registry replaces the
-/// enum-keyed registry.
-pub(crate) fn experimental_vibe_integration_status() -> Option<super::ExperimentalIntegrationStatus>
-{
-    let path = vibe_dir()
-        .ok()?
-        .join("herdr")
-        .join(super::VIBE_HOOK_INSTALL_NAME);
-    let (state, installed_version) =
-        integration_state_for_path(&path, super::VIBE_INTEGRATION_VERSION);
-    Some(super::ExperimentalIntegrationStatus {
-        label: "vibe",
-        path,
-        state,
-        installed_version,
-        expected_version: super::VIBE_INTEGRATION_VERSION,
-    })
-}
-
 pub(crate) fn parse_integration_version(content: &str) -> Option<u32> {
     content.lines().find_map(|line| {
         let marker_line = line
