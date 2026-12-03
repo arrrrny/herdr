@@ -179,3 +179,45 @@ related to this feature.
 `~/.local/share/herdr/windows-cross/`, which requires downloading Microsoft's SDK
 and accepting its license. The `cfg(windows)` hook asset mirrors the existing
 Kimi/Grok PowerShell assets and has not been executed on Windows.
+
+## Cycle 6 — the pool review (session replacement and identity)
+
+**Red**: `vibe_session_start_ref_replaces_the_stored_session`, written first
+against `set_agent_session_ref_for_session_start`, failed with
+`startup report should be accepted` — the report was rejected outright, not
+merely ignored for replacement.
+
+That exposed the real defect behind the review finding: a full-lifecycle
+session report is only persisted when `process_present` holds, i.e. when the
+pane's running agent is *identified*. `parse_agent_label("vibe")` was `None`
+because there was no `Agent::Vibe`, so every Vibe session report was parked as
+a pending replacement and the integration could never produce a resumable
+session. Fixing only the replacement arm would have left a feature that
+reports and never resumes.
+
+**Green**: `Agent::Vibe` added as process identification only (label,
+executable, lookup aliases, `full_lifecycle_hook_authority`; deliberately *not*
+in `SCREEN_MANIFEST_AGENTS`, since Vibe's state comes from hooks), plus the
+replacement arm for `startup | resume | clear | fork`. The test now anchors the
+pane through `anchor_full_lifecycle_session(.., Agent::Vibe, ..)` and passes for
+all four sources.
+
+## Cycle 7 — status scoped to the Herdr block
+
+**Red**: `vibe_status_ignores_edits_outside_the_herdr_block` failed against the
+whole-file comparison: a user hook appended after the Herdr block made a
+healthy integration read as needing repair.
+
+**Green**: `vibe_hooks_block_section` extracts the marker block, and status
+compares only that. Re-running the same test against the previous whole-file
+comparison reproduces the red, and against the new comparison it passes;
+editing a Herdr-owned entry still reads `outdated`.
+
+## Final verification on the reviewed head (`59f0cc6a`)
+
+- `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`: clean.
+- `cargo nextest run --locked --no-fail-fast`: 4170 of 4171 passed; the single
+  failure is the pre-existing `platform::macos::launchd_spawn` test that also
+  fails on pristine `origin/master` here.
+- `just maintenance-test` (210 tests), `just ui-hot-path-architecture-test`,
+  `just integration-assets-test`, `just docs-contract-test`: pass.

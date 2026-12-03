@@ -27,6 +27,9 @@ suite_baseline: green
 | A12 | The tracked docs list Vibe in install, uninstall, versions and state-reporting prose | SC-001 | example | DONE | `scripts/test_docs_translation_parity.py` + review |
 | A13 | A reported vibe session plans `vibe --resume <id>`, and vibe hook reports own the lifecycle state | SC-005 | example | DONE | `src/agent_resume.rs::planner_allows_supported_agents`, `src/detect/mod.rs::vibe_is_full_lifecycle_hook_authority` |
 
+| A14 | A Vibe pane is identified by process name, and a superseding `session_start` replaces the stored session for every documented source | SC-010 | example | DONE | `src/terminal/state.rs::vibe_session_start_ref_replaces_the_stored_session`, `src/detect/mod.rs::vibe_is_identified_by_process_name_only` |
+| A15 | A user hook added after the Herdr block keeps status `current`; an edited Herdr-owned entry reads `outdated` | SC-009 | edge | DONE | `src/integration/tests.rs::vibe_status_ignores_edits_outside_the_herdr_block` |
+
 ## Inner loop: unit behaviors
 
 ### `src/integration/env.rs`

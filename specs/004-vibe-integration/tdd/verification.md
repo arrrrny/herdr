@@ -30,7 +30,8 @@ production code now pins the right group.
 | SC-006 states + mismatch ignored | `vibe_hook_reports_lifecycle_states`, `vibe_hook_ignores_a_mismatched_event` |
 | SC-007 silent outside Herdr | `vibe_hook_stays_silent_outside_herdr` |
 | SC-008 CLI accepts vibe | `integration help`, parser, and `spec_matches_all_integration_targets` |
-| SC-009 needs-repair detection | `vibe_status_reports_needs_repair_without_the_hooks_block` |
+| SC-009 needs-repair detection | `vibe_status_reports_needs_repair_without_the_hooks_block`, `vibe_status_ignores_edits_outside_the_herdr_block` |
+| SC-010 identity + session replacement | `vibe_is_identified_by_process_name_only`, `vibe_session_start_ref_replaces_the_stored_session` |
 
 Beyond the spec, `planner_allows_supported_agents` pins `vibe --resume <id>` and
 `vibe_is_full_lifecycle_hook_authority` pins state authority — without both, the
@@ -63,8 +64,10 @@ failure, not a syntax error.
 2. **No live agent smoke test.** AGENTS.md's live-manifest loop applies to
    `src/detect/manifests/`, which this feature does not touch. The hooks were
    validated against Vibe 3.2.0's own loader (`load_hooks_file` → `errors: None`)
-   and against a real Unix socket, but a full interactive Vibe session inside a
-   Herdr pane was not driven.
+   and against a real Unix socket, and identification is pinned by unit tests,
+   but a full interactive Vibe session inside a Herdr pane was not driven
+   end to end (that would have required installing the integration into the
+   user's real `~/.vibe/hooks.toml`).
 3. **Two environmental suite failures** remain on this host, both reproduced on
    pristine `origin/master`; see `tdd/cycle-log.md` (§ Verification).
 
