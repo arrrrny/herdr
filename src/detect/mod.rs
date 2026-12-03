@@ -1132,6 +1132,7 @@ mod tests {
             (Agent::Maki, "maki"),
             (Agent::Ziki, "ziki"),
             (Agent::Muse, "muse"),
+            (Agent::Vibe, "vibe"),
         ];
         assert_eq!(expected.len(), Agent::ALL.len());
         for (agent, executable) in expected {
