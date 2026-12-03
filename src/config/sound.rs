@@ -147,6 +147,9 @@ impl AgentSoundOverrides {
             Some(Agent::Maki) => self.maki,
             Some(Agent::Ziki) => AgentSoundSetting::Default,
             Some(Agent::Muse) => self.muse,
+            // Vibe has no dedicated sound override yet; it falls back to the
+            // default like the other hook-authority agents without one.
+            Some(Agent::Vibe) => AgentSoundSetting::Default,
             None => AgentSoundSetting::Default,
         }
     }

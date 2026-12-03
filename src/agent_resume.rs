@@ -288,6 +288,9 @@ pub fn plan(source: &str, agent: &str, session_ref: &AgentSessionRef) -> Option<
         ("herdr:grok", "grok", AgentSessionRefKind::Id) => {
             vec!["grok".into(), "--resume".into(), session_ref.value.clone()]
         }
+        ("herdr:vibe", "vibe", AgentSessionRefKind::Id) => {
+            vec!["vibe".into(), "--resume".into(), session_ref.value.clone()]
+        }
         ("herdr:letta", "letta", AgentSessionRefKind::Id) => {
             if let Some(agent_id) = session_ref.value.strip_prefix("default:") {
                 if agent_id.is_empty() {
@@ -347,6 +350,7 @@ pub(crate) fn is_official_agent_source(source: &str, agent: &str) -> bool {
             | ("herdr:grok", "grok")
             | ("herdr:letta", "letta")
             | ("herdr:ziki", "ziki")
+            | ("herdr:vibe", "vibe")
     )
 }
 
@@ -459,6 +463,18 @@ mod tests {
             ]
         )
         .is_none());
+    }
+
+    #[test]
+    fn vibe_resume_uses_the_documented_dash_resume_flag() {
+        // `vibe --resume <id>` takes the short id shown by /sessions.
+        let session_ref = AgentSessionRef::id("vibe-session").unwrap();
+        assert_eq!(
+            plan("herdr:vibe", "vibe", &session_ref).unwrap().argv,
+            argv(&["vibe", "--resume", "vibe-session"])
+        );
+        assert!(is_official_agent_source("herdr:vibe", "vibe"));
+        assert!(!is_reserved_native_state_source("herdr:vibe", "vibe"));
     }
 
     #[test]

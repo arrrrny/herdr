@@ -66,10 +66,11 @@ pub enum Agent {
     Maki,
     Ziki,
     Muse,
+    Vibe,
 }
 
 impl Agent {
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::Pi,
         Self::Claude,
         Self::Codex,
@@ -95,6 +96,7 @@ impl Agent {
         Self::Maki,
         Self::Ziki,
         Self::Muse,
+        Self::Vibe,
     ];
 
     pub const SCREEN_MANIFEST_AGENTS: [Self; 23] = [
@@ -151,6 +153,7 @@ pub fn agent_label(agent: Agent) -> &'static str {
         Agent::Maki => "maki",
         Agent::Ziki => "ziki",
         Agent::Muse => "muse",
+        Agent::Vibe => "vibe",
     }
 }
 
@@ -187,6 +190,7 @@ pub fn interactive_agent_executable(agent: Agent) -> &'static str {
         Agent::Maki => "maki",
         Agent::Ziki => "ziki",
         Agent::Muse => "muse",
+        Agent::Vibe => "vibe",
     }
 }
 
@@ -227,6 +231,7 @@ fn lookup_agent(name: &str) -> Option<Agent> {
         "letta" | "letta-code" | "letta code" => Some(Agent::Letta),
         "maki" => Some(Agent::Maki),
         "ziki" => Some(Agent::Ziki),
+        "vibe" | "vibe-cli" | "mistral-vibe" => Some(Agent::Vibe),
         "muse" | "muse-code" | "muse-cli" => Some(Agent::Muse),
         _ if is_muse_versioned_binary(name) => Some(Agent::Muse),
         _ => None,
@@ -351,6 +356,7 @@ pub(crate) fn full_lifecycle_hook_authority(source: &str, agent_label: &str) -> 
             | ("herdr:kilo", "kilo")
             | ("herdr:kimi", "kimi")
             | ("herdr:ziki", "ziki")
+            | ("herdr:vibe", "vibe")
     )
 }
 
@@ -1126,6 +1132,7 @@ mod tests {
             (Agent::Maki, "maki"),
             (Agent::Ziki, "ziki"),
             (Agent::Muse, "muse"),
+            (Agent::Vibe, "vibe"),
         ];
         assert_eq!(expected.len(), Agent::ALL.len());
         for (agent, executable) in expected {
@@ -1176,9 +1183,28 @@ mod tests {
     }
 
     #[test]
+    fn vibe_is_hook_authority_without_screen_manifest() {
+        assert!(full_lifecycle_hook_authority("herdr:vibe", "vibe"));
+        // Screen detection for vibe needs live captured evidence and is tracked
+        // separately, so it must not claim a bundled manifest yet.
+        assert!(!Agent::SCREEN_MANIFEST_AGENTS.contains(&Agent::Vibe));
+        // Neighboring pairs must not accidentally gain authority.
+        assert!(!full_lifecycle_hook_authority("herdr:vibe", "kimi"));
+        assert!(!full_lifecycle_hook_authority("vibe", "vibe"));
+    }
+
+    #[test]
+    fn vibe_label_and_executable() {
+        assert_eq!(agent_label(Agent::Vibe), "vibe");
+        assert_eq!(interactive_agent_executable(Agent::Vibe), "vibe");
+        assert_eq!(identify_agent("vibe"), Some(Agent::Vibe));
+        assert_eq!(parse_agent_label("vibe"), Some(Agent::Vibe));
+    }
+
+    #[test]
     fn ziki_in_agent_enumerations() {
         assert!(Agent::ALL.contains(&Agent::Ziki));
-        assert_eq!(Agent::ALL.len(), 25);
+        assert_eq!(Agent::ALL.len(), 26);
     }
 
     #[test]
