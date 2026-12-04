@@ -3,7 +3,7 @@
 # managed by herdr; reinstalling or updating the integration overwrites this file.
 # add custom hooks beside this file instead of editing it.
 # HERDR_INTEGRATION_ID=vibe
-# HERDR_INTEGRATION_VERSION=1
+# HERDR_INTEGRATION_VERSION=2
 
 set -eu
 
@@ -42,12 +42,12 @@ def first_text(*keys):
     return None
 
 
-# Backstop: the hooks.toml entries already dispatch one event per action, so a
-# payload naming a different event means the action argument was wired wrong.
-# Ignoring it keeps a misconfiguration from reporting a wrong state.
+# Backstop: the hooks.toml entries already dispatch these events, so a payload
+# naming any other one means the action argument was wired wrong. Ignoring it
+# keeps a misconfiguration from reporting a wrong state.
 expected_events = {
     "session": {"session_start"},
-    "working": {"pre_agent"},
+    "working": {"pre_agent", "pre_llm", "pre_tool", "post_tool"},
     "blocked": {"notification"},
     "idle": {"notification", "post_agent", "session_end"},
 }

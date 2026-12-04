@@ -277,24 +277,6 @@ Herdr は `~/.letta` を使います。設定ディレクトリはあらかじ�
 
 Herdr は名前付き会話を `letta --conversation <id>` で resume します。デフォルト会話は `default:<agent-id>` として記録し、`letta --conversation default --agent <agent-id>` で resume します。
 
-## Vibe CLI
-
-Vibe CLI インテグレーションのインストールは実験的な CLI 専用機能です。Settings のインテグレーション一覧や JSON インテグレーション API には含まれません。`herdr integration status` では `vibe (experimental)` と表示されます。エージェント検出と `herdr agent start --kind vibe` は、このインストール方法の制限とは別にサポートされています。
-
-Vibe フックをインストールします:
-
-```bash
-herdr integration install vibe
-```
-
-フックは Vibe のライフサイクル状態とセッション識別を Herdr に報告し、信頼できる `idle`、`working`、`blocked` 状態とネイティブ復元を提供します。Vibe にはスクリーンマニフェストのフォールバックがありません。状態は Vibe が Herdr のペイン内で動いている間、フックから得られます。
-
-Herdr は `~/.vibe`、または `VIBE_HOME` が設定されていればそちらを使います。設定ディレクトリはあらかじめ存在している必要があります。インストールは `herdr/herdr-agent-state.sh`（Windows では `herdr/herdr-agent-state.ps1`）を書き込み、`hooks.toml` のマーカーブロック内に Herdr 所有の `[[hooks]]` エントリを登録し、利用者自身のフックは保持します。アンインストールはそのブロックと管理対象スクリプトだけを削除します。
-
-`session_start` は Vibe 自身の `source`（`startup`、`resume`、`clear`、`fork`）とともにセッション識別を報告します。`pre_agent`、`pre_tool`、`post_tool`、`post_llm` は working を報告し、`notification` の `approval_requested` と `question_asked` は blocked、`turn_completed` と `turn_failed` は idle を報告します。`post_agent` と `session_end` はターンを終了します。
-
-Herdr は保存された Vibe セッションを `vibe --resume <id>` で resume します。
-
 ## Cursor Agent CLI
 
 Cursor Agent CLI フックをインストールします:
@@ -361,9 +343,11 @@ herdr integration install vibe
 
 Vibe はすべてのフックに stdin で JSON ペイロードを渡すため、Herdr のスクリプト 1 本ですべてを扱えます。`session_start` フックがセッション識別を報告し、`pre_agent`、`post_agent`、`notification`、`session_end` が working・blocked・idle を報告します。Vibe が報告している間、Herdr は画面を読む代わりにその報告を使います。
 
+Vibe は承認や質問に回答されたことをフックに通知しないため、`pre_llm`、`pre_tool`、`post_tool` も working を報告します。これにより、エージェントが作業を再開した時点で `blocked` が解除され、ターン終了までペインに残り続けることがなくなります。
+
 Herdr はデフォルトで `~/.vibe` を使い、`VIBE_HOME` が設定されていればそちらを使います。Vibe のホームディレクトリはあらかじめ存在している必要があります。Vibe はすべてのフックをユーザー所有の 1 つの `hooks.toml` に保持するため、インストールは `herdr/herdr-agent-state.sh`（Windows では `herdr/herdr-agent-state.ps1`）を書き込み、`hooks.toml` 内の自分用マーカーブロックの `[[hooks]]` だけを書き換えます。ほかのフックには触れません。アンインストールはそのブロックと Herdr 所有のスクリプトを削除します。
 
-ターン用フックは Vibe のメインエージェントに限定されるため、サブエージェントのターンがメインエージェントの作業中にペインを idle にすることはありません。
+ターン用フックは Vibe のメインエージェントに限定されるため、サブエージェントのターンがメインエージェントの作業中にペインを idle にすることはありません。フックの `match` はツール系イベントではエージェントではなくツールを選択するため、この 3 つは限定しません。サブエージェントのツールイベントは、メインエージェントがすでに working である状態を繰り返すだけです。
 
 Vibe がセッション開始イベントを発行した後、Herdr は報告されたセッション id を使って `vibe --resume <id>` でペインを resume できます。
 

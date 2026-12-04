@@ -5575,6 +5575,35 @@ fn vibe_hook_entries_name_and_scope() {
 }
 
 #[test]
+fn vibe_reports_working_when_an_approval_is_answered() {
+    // Vibe has no notification for an approval or question being answered, so
+    // these events are the only thing that ends `blocked` inside a turn. Drop
+    // them and the pane stays red while the agent works, until the turn ends.
+    let hook_path = Path::new("/home/user/.vibe/herdr/herdr-agent-state.sh");
+    let config = build_vibe_hooks_config("", hook_path);
+
+    for hook_type in ["pre_llm", "pre_tool", "post_tool"] {
+        assert!(
+            VIBE_HOOK_ENTRIES
+                .iter()
+                .any(|(_, kind, matcher, action)| *kind == hook_type
+                    && matcher.is_none()
+                    && *action == "working"),
+            "vibe must report working on {hook_type} without a matcher"
+        );
+        assert!(
+            vibe_hooks(&config).iter().any(|hook| {
+                hook.get("type").and_then(toml::Value::as_str) == Some(hook_type)
+                    && hook.get("match").is_none()
+                    && hook.get("command").and_then(toml::Value::as_str)
+                        == Some(vibe_hook_command(hook_path, "working").as_str())
+            }),
+            "missing vibe {hook_type} hook reporting working"
+        );
+    }
+}
+
+#[test]
 fn build_vibe_hooks_config_registers_every_event_once() {
     let hook_path = Path::new("/home/user/.vibe/herdr/herdr-agent-state.sh");
     let config = build_vibe_hooks_config("", hook_path);
