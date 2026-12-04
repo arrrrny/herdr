@@ -331,7 +331,7 @@ const VIBE_HOOK_ASSET: &str = if cfg!(windows) {
 } else {
     include_str!("assets/vibe/herdr-agent-state.sh")
 };
-const VIBE_INTEGRATION_VERSION: u32 = 1;
+const VIBE_INTEGRATION_VERSION: u32 = 2;
 /// Vibe keeps every hook in `<vibe home>/hooks.toml`, a user-owned file, so
 /// Herdr owns only the marker block inside it.
 const VIBE_HOOKS_CONFIG_INSTALL_NAME: &str = "hooks.toml";
@@ -340,10 +340,16 @@ const VIBE_HOOKS_BLOCK_END: &str = "# <<< herdr vibe integration";
 const VIBE_HOOK_TIMEOUT_SECONDS: f32 = 10.0;
 /// `(name, hook type, match, action)`. `pre_agent` and `post_agent` are scoped
 /// to `main` because Vibe fires them for subagents too: an unscoped entry would
-/// mark the pane idle while the main agent is still working. Per-tool events
-/// are deliberately absent — they fire once per tool call, and the approval
-/// notification already covers the blocked state.
-const VIBE_HOOK_ENTRIES: [(&str, &str, Option<&str>, &str); 6] = [
+/// mark the pane idle while the main agent is still working.
+///
+/// Vibe has no notification for an approval or question being answered, so
+/// `blocked` would otherwise outlive the dialog and stay on the pane for the
+/// rest of the turn while the agent works. The tool and LLM events end it: an
+/// approved tool reports `post_tool` once it runs, a denied one reports the
+/// next `pre_llm`, and `pre_tool` reports the tool starting. Their `match`
+/// selects tools, not agents, so they cannot be main-scoped; a subagent's event
+/// only repeats the `working` state the main agent is already in.
+const VIBE_HOOK_ENTRIES: [(&str, &str, Option<&str>, &str); 9] = [
     ("herdr-session-start", "session_start", None, "session"),
     ("herdr-pre-agent", "pre_agent", Some("main"), "working"),
     ("herdr-post-agent", "post_agent", Some("main"), "idle"),
@@ -360,6 +366,9 @@ const VIBE_HOOK_ENTRIES: [(&str, &str, Option<&str>, &str); 6] = [
         "idle",
     ),
     ("herdr-session-end", "session_end", None, "idle"),
+    ("herdr-pre-llm", "pre_llm", None, "working"),
+    ("herdr-pre-tool", "pre_tool", None, "working"),
+    ("herdr-post-tool", "post_tool", None, "working"),
 ];
 
 pub(crate) const INSTALL_WARNING_PREFIX: &str = "warning:";
