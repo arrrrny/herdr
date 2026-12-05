@@ -42,7 +42,15 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
-          token: ${{ secrets.SYNC_PAT }}
+          # Prefer the sync PAT (a push can carry workflow-file changes the
+          # default token may not), but fall back to the default github.token
+          # when the PAT is unset or empty. A bare `secrets.SYNC_PAT` that
+          # resolves empty configures no credential, so the first fetch dies
+          # with "could not read Username for 'https://github.com'" before any
+          # merge runs (#106). github.token carries contents: write — enough to
+          # read the fork and push sync commits; a workflow-file push it cannot
+          # make is reported by the catch-all issue below.
+          token: ${{ secrets.SYNC_PAT || github.token }}
 
       - name: Configure git
         run: |

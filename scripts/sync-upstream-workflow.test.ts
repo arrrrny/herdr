@@ -61,3 +61,17 @@ describe("sync catch-all issue", () => {
     expect(stepIf("Fail job on conflict")).toBe("steps.merge.outputs.merge_state == 'conflicts'");
   });
 });
+
+describe("sync checkout auth", () => {
+  // The sync checks out with a PAT so a push can carry workflow-file changes
+  // the default token may not. When that PAT is unset or empty the checkout
+  // configures no credential and the very first fetch dies with
+  // "could not read Username for 'https://github.com'" before any merge runs
+  // (#106). The token expression must fall back to the default github.token,
+  // which carries contents: write and can read the fork and push sync commits.
+  const checkout = steps.find((step: any) => step.name === "Checkout");
+
+  test("falls back to the default token when SYNC_PAT is empty", () => {
+    expect(checkout.with.token).toContain("secrets.SYNC_PAT || github.token");
+  });
+});
