@@ -87,7 +87,7 @@ describe("sync checkout auth", () => {
     // resolution step must validate the PAT against the API and fall back to
     // github.token on any non-200, not only on empty.
     expect(resolve.run).toContain("api.github.com");
-    expect(resolve.run).toContain("200");
+    expect(resolve.run).toContain('if [ "$code" = "200" ]');
     expect(resolve.run).toContain("$GITHUB_OUTPUT");
   });
 
