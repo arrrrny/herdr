@@ -38,19 +38,43 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # Select a working checkout token BEFORE any git auth runs. SYNC_PAT is
+      # preferred (a push can carry workflow-file changes the default token may
+      # not), but only while the API still accepts it. An expired or revoked PAT
+      # is present-but-invalid: a bare `secrets.SYNC_PAT || github.token` would
+      # pick it over the default token and the first fetch would die with
+      # "could not read Username for 'https://github.com'" before any merge runs
+      # (#106 covered unset/empty; #108 is the expired-but-present case).
+      # github.token carries contents: write — enough to read the fork and push
+      # sync commits; a workflow-file push it cannot make is reported by the
+      # catch-all issue below.
+      - name: Resolve sync token
+        id: token
+        env:
+          SYNC_PAT: ${{ secrets.SYNC_PAT }}
+          DEFAULT_TOKEN: ${{ github.token }}
+        run: |
+          chosen="$DEFAULT_TOKEN"
+          if [ -n "$SYNC_PAT" ]; then
+            code="$(curl -sS --max-time 10 --connect-timeout 5 -o /dev/null -w '%{http_code}' \
+              -H "Authorization: Bearer $SYNC_PAT" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}")"
+            if [ "$code" = "200" ]; then
+              chosen="$SYNC_PAT"
+            else
+              echo "::warning::SYNC_PAT rejected by the API (HTTP $code); falling back to github.token"
+            fi
+          fi
+          echo "token=$chosen" >> "$GITHUB_OUTPUT"
+
       - name: Checkout
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
-          # Prefer the sync PAT (a push can carry workflow-file changes the
-          # default token may not), but fall back to the default github.token
-          # when the PAT is unset or empty. A bare `secrets.SYNC_PAT` that
-          # resolves empty configures no credential, so the first fetch dies
-          # with "could not read Username for 'https://github.com'" before any
-          # merge runs (#106). github.token carries contents: write — enough to
-          # read the fork and push sync commits; a workflow-file push it cannot
-          # make is reported by the catch-all issue below.
-          token: ${{ secrets.SYNC_PAT || github.token }}
+          # A validated token from the resolution step above — never a raw PAT
+          # that may be expired (#108).
+          token: ${{ steps.token.outputs.token }}
 
       - name: Configure git
         run: |

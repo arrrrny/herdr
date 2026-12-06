@@ -70,8 +70,32 @@ describe("sync checkout auth", () => {
   // (#106). The token expression must fall back to the default github.token,
   // which carries contents: write and can read the fork and push sync commits.
   const checkout = steps.find((step: any) => step.name === "Checkout");
+  const resolve = steps.find((step: any) => step.name === "Resolve sync token");
 
   test("falls back to the default token when SYNC_PAT is empty", () => {
-    expect(checkout.with.token).toContain("secrets.SYNC_PAT || github.token");
+    // The resolution step selects the token; an empty SYNC_PAT must resolve to
+    // the default github.token rather than configuring no credential (#106).
+    expect(resolve).toBeDefined();
+    expect(resolve.id).toBe("token");
+    expect(resolve.run).toContain("DEFAULT_TOKEN");
+    expect(resolve.run).toContain("github.token");
+  });
+
+  test("falls back to the default token when SYNC_PAT is present but rejected", () => {
+    // An expired or revoked PAT is non-empty, so the old `||` expression picked
+    // it and the first fetch died with "could not read Username" (#108). The
+    // resolution step must validate the PAT against the API and fall back to
+    // github.token on any non-200, not only on empty.
+    expect(resolve.run).toContain("api.github.com");
+    expect(resolve.run).toContain('if [ "$code" = "200" ]');
+    expect(resolve.run).toContain("$GITHUB_OUTPUT");
+  });
+
+  test("checks out with the resolved token, before any git auth runs", () => {
+    // Checkout must consume the resolution step's output and run after it, so
+    // the very first fetch already carries a working credential.
+    expect(checkout.with.token).toBe("${{ steps.token.outputs.token }}");
+    const names = steps.map((step: any) => step.name);
+    expect(names.indexOf("Resolve sync token")).toBeLessThan(names.indexOf("Checkout"));
   });
 });
