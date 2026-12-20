@@ -43,8 +43,30 @@ impl LoopLiveness {
 #[derive(Debug, Default)]
 pub(crate) struct StallWatch {
     next_ping: u64,
-    awaiting: Option<(u64, Instant)>,
+    awaiting: Option<AwaitingPing>,
     reported: bool,
+}
+
+/// One ping in flight, and how the loop can prove it is still alive.
+#[derive(Debug, Clone, Copy)]
+struct AwaitingPing {
+    ping: u64,
+    since: Instant,
+    /// The loop's consumed counter when the ping was attempted. A ping that
+    /// never reached the queue cannot be consumed, so later progress on the
+    /// counter is what clears it.
+    consumed_at_send: u64,
+    delivered: bool,
+}
+
+impl AwaitingPing {
+    fn recovered(self, consumed: u64) -> bool {
+        if self.delivered {
+            consumed >= self.ping
+        } else {
+            consumed > self.consumed_at_send
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -66,16 +88,20 @@ impl StallWatch {
 
     /// Folds in the loop's consumed ping and decides the next action.
     ///
-    /// A ping that the loop consumed clears the wait; one that stays
-    /// unconsumed past [`STALL_TIMEOUT`] reports a single stall until the loop
-    /// recovers, so a permanent hang does not spam samples.
+    /// A ping the loop consumed clears the wait; one that stays unconsumed
+    /// past [`STALL_TIMEOUT`] reports a single stall until the loop recovers,
+    /// so a permanent hang does not spam samples. A ping dropped on a full
+    /// queue still drives the timeout, but any loop progress clears it, so a
+    /// drop can never latch the watchdog off.
     pub(crate) fn observe(&mut self, consumed: u64, now: Instant) -> StallObservation {
         let mut stalled = false;
-        if let Some((ping, sent_at)) = self.awaiting {
-            if consumed >= ping {
+        if let Some(awaiting) = self.awaiting {
+            if awaiting.recovered(consumed) {
                 self.awaiting = None;
                 self.reported = false;
-            } else if !self.reported && now.saturating_duration_since(sent_at) >= STALL_TIMEOUT {
+            } else if !self.reported
+                && now.saturating_duration_since(awaiting.since) >= STALL_TIMEOUT
+            {
                 self.reported = true;
                 stalled = true;
             }
@@ -83,10 +109,24 @@ impl StallWatch {
         let ping = self.awaiting.is_none().then(|| {
             let ping = self.next_ping;
             self.next_ping = self.next_ping.saturating_add(1);
-            self.awaiting = Some((ping, now));
             ping
         });
         StallObservation { ping, stalled }
+    }
+
+    /// Records that `ping` was attempted, and whether it reached the loop's
+    /// queue.
+    ///
+    /// A delivered ping waits to be consumed. A dropped one (full queue) is
+    /// still timed: a full queue is itself evidence that the loop is behind,
+    /// and any loop progress clears the wait so pings resume.
+    pub(crate) fn ping_sent(&mut self, ping: u64, consumed: u64, now: Instant, delivered: bool) {
+        self.awaiting = Some(AwaitingPing {
+            ping,
+            since: now,
+            consumed_at_send: consumed,
+            delivered,
+        });
     }
 }
 
@@ -105,17 +145,21 @@ pub(crate) fn spawn_watchdog(
                 if sender.is_closed() {
                     return;
                 }
-                let observation = watch.observe(liveness.last_consumed(), Instant::now());
+                let now = Instant::now();
+                let consumed = liveness.last_consumed();
+                let observation = watch.observe(consumed, now);
                 if let Some(ping) = observation.ping {
-                    // A full queue already means the loop is behind; the
-                    // unconsumed ping still drives the stall timeout.
-                    let _ = sender.try_send(ClientLoopEvent::WatchdogPing(ping));
+                    // A full queue already means the loop is behind: the ping
+                    // is still timed, and loop progress clears it.
+                    let delivered = sender.try_send(ClientLoopEvent::WatchdogPing(ping)).is_ok();
+                    watch.ping_sent(ping, consumed, now, delivered);
                 }
                 if observation.stalled {
-                    let capture = capture_stall_sample();
+                    let capture =
+                        crate::platform::capture_stall_sample(&crate::config::config_dir());
                     tracing::error!(
                         capture = capture.as_deref().unwrap_or("none"),
-                        "client event loop stalled; captured a process sample"
+                        "client event loop stalled"
                     );
                 }
             }
@@ -123,30 +167,6 @@ pub(crate) fn spawn_watchdog(
     if let Err(err) = spawned {
         tracing::warn!(err = %err, "failed to spawn client stall watchdog");
     }
-}
-
-/// Samples this process into the config directory (macOS only).
-#[cfg(target_os = "macos")]
-fn capture_stall_sample() -> Option<String> {
-    let timestamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .unwrap_or(0);
-    let path = crate::config::config_dir().join(format!("herdr-stall-{timestamp}.txt"));
-    // Capture the output: `sample` prints a summary, and the client's stdout
-    // is the TUI itself.
-    let output = std::process::Command::new("/usr/bin/sample")
-        .arg(std::process::id().to_string())
-        .arg("2")
-        .arg("-file")
-        .arg(&path)
-        .output();
-    matches!(output, Ok(output) if output.status.success()).then(|| path.display().to_string())
-}
-
-#[cfg(not(target_os = "macos"))]
-fn capture_stall_sample() -> Option<String> {
-    None
 }
 
 #[cfg(test)]
@@ -159,8 +179,10 @@ mod tests {
         let start = Instant::now();
         let mut consumed = 0;
         for step in 0..10u32 {
-            let observation = watch.observe(consumed, start + PING_INTERVAL * step);
+            let now = start + PING_INTERVAL * step;
+            let observation = watch.observe(consumed, now);
             if let Some(ping) = observation.ping {
+                watch.ping_sent(ping, consumed, now, true);
                 consumed = ping;
             }
             assert!(!observation.stalled);
@@ -173,6 +195,7 @@ mod tests {
         let start = Instant::now();
         let first = watch.observe(0, start);
         let ping = first.ping.expect("first ping");
+        watch.ping_sent(ping, 0, start, true);
         assert!(!first.stalled);
 
         let before_timeout = watch.observe(0, start + STALL_TIMEOUT - Duration::from_secs(1));
@@ -193,5 +216,31 @@ mod tests {
             Some(ping + 1),
             "pings resume after recovery"
         );
+    }
+
+    #[test]
+    fn dropped_ping_recovers_on_loop_progress_and_still_reports_a_hang() {
+        let mut watch = StallWatch::new();
+        let start = Instant::now();
+        let first = watch.observe(0, start);
+        let ping = first.ping.expect("first ping");
+        // The event queue was full: this ping never reached the loop.
+        watch.ping_sent(ping, 0, start, false);
+
+        // Any loop progress clears the dropped wait and pings resume.
+        let progress = watch.observe(1, start + PING_INTERVAL);
+        let retry_ping = progress.ping.expect("progress must re-arm the ping");
+        assert_eq!(retry_ping, ping + 1);
+        assert!(!progress.stalled);
+
+        // A stuck loop behind a full queue is still sampled.
+        watch.ping_sent(retry_ping, 1, start + PING_INTERVAL, false);
+        let at_timeout = watch.observe(1, start + PING_INTERVAL + STALL_TIMEOUT);
+        assert!(
+            at_timeout.stalled,
+            "a dropped ping must not disable reporting"
+        );
+        let repeated = watch.observe(1, start + PING_INTERVAL + STALL_TIMEOUT + PING_INTERVAL);
+        assert!(!repeated.stalled, "a permanent hang must report only once");
     }
 }

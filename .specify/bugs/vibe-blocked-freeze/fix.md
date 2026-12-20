@@ -28,7 +28,8 @@ directory when a ping stays unconsumed. The next freeze will leave a
 
 | File | Change | Notes |
 | --- | --- | --- |
-| `src/client/stall.rs` | New stall watchdog: `LoopLiveness` (consumed-ping counter), `StallWatch` (pure ping/timeout decision), `spawn_watchdog` (thread), and a macOS `sample` capture into the config directory. | An idle loop consumes the ping immediately, so only a stuck loop trips the timeout; one report per stall avoids sample spam. |
+| `src/client/stall.rs` | New stall watchdog: `LoopLiveness` (consumed-ping counter), `StallWatch` (pure ping/timeout decision), and `spawn_watchdog` (thread). | An idle loop consumes the ping immediately, so only a stuck loop trips the timeout; one report per stall avoids sample spam. A ping the queue dropped is retried on the next tick instead of latching the watchdog off. |
+| `src/platform/macos.rs` | `capture_stall_sample`: samples the process with `sample` into the config directory. | OS-specific behavior stays in the platform layer; `src/platform/mod.rs` provides the non-macOS default. |
 | `src/client/events.rs` | Added `ClientLoopEvent::WatchdogPing(u64)`. | Liveness ping carried on the loop's existing event channel. |
 | `src/client/mod.rs` | Spawns the watchdog in `run_client_loop` and consumes `WatchdogPing` by recording it in `LoopLiveness`. | The watchdog exits when the loop drops its receiver. |
 | `.specify/bugs/vibe-blocked-freeze/assessment.md` | Investigation record: evidence, ruled-out causes, open hypotheses. | Written before the change. |
