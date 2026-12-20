@@ -33,5 +33,7 @@ pub(super) enum ClientLoopEvent {
         /// latest target have the same identity after restoration.
         force: bool,
     },
+    /// Liveness ping from the stall watchdog; consuming it proves the loop runs.
+    WatchdogPing(u64),
     Timer,
 }
