@@ -33,6 +33,7 @@ mod loop_config;
 mod notifications;
 mod shell;
 mod shell_runtime;
+mod stall;
 mod startup;
 mod state;
 mod terminal_geometry;
@@ -531,6 +532,8 @@ async fn run_client_loop(
 
     // Channel for events from the resize and server reader threads.
     let (event_tx, mut event_rx) = tokio::sync::mpsc::channel::<ClientLoopEvent>(256);
+    let loop_liveness = stall::LoopLiveness::new();
+    stall::spawn_watchdog(loop_liveness.clone(), event_tx.clone());
     let (supervisor_tx, mut supervisor_rx) =
         tokio::sync::mpsc::channel::<endpoint::EndpointSupervisorEvent>(64);
     // Keep Windows console draining independent of server-frame backpressure.
@@ -842,6 +845,10 @@ async fn run_client_loop(
         }
 
         match event {
+            ClientLoopEvent::WatchdogPing(ping) => {
+                loop_liveness.consumed(ping);
+                continue;
+            }
             ClientLoopEvent::HostPower(event) => {
                 if supervisors.host_power_event(event, now) {
                     write_stream.resume_health(now);

@@ -674,6 +674,13 @@ mod fallback;
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 pub use fallback::*;
 
+/// Samples this process into `config_dir`; only platforms with a sampling
+/// tool provide an implementation (see `platform/macos.rs`).
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn capture_stall_sample(_config_dir: &std::path::Path) -> Option<String> {
+    None
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) fn available_pane_shell_from_job(child_pid: u32, job: ForegroundJob) -> Option<String> {
     if job.process_group_id != child_pid

@@ -475,6 +475,25 @@ pub(crate) fn available_pane_shell(child_pid: u32) -> Option<String> {
     }
 }
 
+/// Samples this process into `config_dir`, returning the file written when
+/// the sampler succeeded.
+pub(crate) fn capture_stall_sample(config_dir: &Path) -> Option<String> {
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    let path = config_dir.join(format!("herdr-stall-{timestamp}.txt"));
+    // Capture the output: `sample` prints a summary, and the client's stdout
+    // is the TUI itself.
+    let output = Command::new("/usr/bin/sample")
+        .arg(std::process::id().to_string())
+        .arg("2")
+        .arg("-file")
+        .arg(&path)
+        .output();
+    matches!(output, Ok(output) if output.status.success()).then(|| path.display().to_string())
+}
+
 /// Collect the foreground terminal job for a given child PID.
 pub fn foreground_job(child_pid: u32) -> Option<ForegroundJob> {
     if child_pid == 0 {
