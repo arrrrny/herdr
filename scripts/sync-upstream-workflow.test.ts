@@ -99,3 +99,36 @@ describe("sync checkout auth", () => {
     expect(names.indexOf("Resolve sync token")).toBeLessThan(names.indexOf("Checkout"));
   });
 });
+
+describe("sync push freshness", () => {
+  // A scheduled run can sit in the queue for hours. actions/checkout then
+  // checks out the run-creation SHA, not the tip that is live when the job
+  // finally executes: on 2026-12-20 the run was created at 03:00Z, executed at
+  // 17:17Z, and master had advanced at 14:22Z (PR #112). The merge was clean
+  // and the guardrail passed, but `git push origin master` was rejected
+  // non-fast-forward from the stale tip (arrrrny/herdr#113). The job must
+  // build on the live origin/master tip, and must reconcile + retry if master
+  // moves again before the push.
+  const switchStep = steps.find((step: any) => step.name === "Switch to master");
+  const pushStep = steps.find((step: any) => step.name === "Push");
+
+  test("switches to the live origin/master tip, not the run-creation checkout", () => {
+    expect(switchStep.run).toContain("git fetch origin master");
+    expect(switchStep.run).toContain("git checkout -B master origin/master");
+  });
+
+  test("reconciles a master that moved during the run before retrying the push", () => {
+    expect(pushStep.run).toContain("git fetch origin master");
+    expect(pushStep.run).toContain("git merge-base --is-ancestor origin/master HEAD");
+    expect(pushStep.run).toContain("git merge --no-edit origin/master");
+  });
+
+  test("aborts the reconcile merge instead of pushing a conflicted tree", () => {
+    expect(pushStep.run).toContain("git merge --abort");
+  });
+
+  test("never force-pushes over a moved master", () => {
+    expect(pushStep.run).not.toContain("--force");
+    expect(pushStep.run).not.toContain("push -f");
+  });
+});
