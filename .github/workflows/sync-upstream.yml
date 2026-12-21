@@ -87,8 +87,16 @@ jobs:
       - name: Fetch upstream
         run: git fetch upstream master
 
+      # A scheduled run can wait hours in the queue, and actions/checkout
+      # pins the run-creation SHA, not the tip that is live when the job
+      # executes. On 2026-12-20 the run was created at 03:00Z, executed at
+      # 17:17Z, and master had advanced at 14:22Z: the merge was clean but
+      # the push from the stale tip was rejected non-fast-forward (#113).
+      # Always build the sync on the live origin/master tip.
       - name: Switch to master
-        run: git checkout master || git checkout -b master
+        run: |
+          git fetch origin master
+          git checkout -B master origin/master
 
       - name: Check if already up to date
         id: check
@@ -252,9 +260,39 @@ jobs:
           echo "::error::fork-owned-file guardrail failed; see the sync-labeled issue."
           exit 1
 
+      # master can still move while this job runs (another PR merges after the
+      # tip was fetched). A push from the old tip is rejected non-fast-forward
+      # (#113), so on rejection integrate the new tip and retry. Never force:
+      # a reconcile conflict aborts the merge for manual resolution, exactly
+      # like an upstream conflict.
       - name: Push
         if: steps.merge.outputs.merge_state == 'clean' && steps.verify.outcome == 'success'
-        run: git push origin master
+        run: |
+          if git push origin master; then
+            exit 0
+          fi
+          for attempt in 1 2 3; do
+            git fetch origin master
+            if git merge-base --is-ancestor origin/master HEAD; then
+              echo "::error::push rejected and master has not moved; this is not a staleness race"
+              exit 1
+            fi
+            echo "master moved during the sync; integrating origin/master (attempt $attempt)"
+            if ! git merge --no-edit origin/master; then
+              # Under `bash -e` a failing abort would kill the step before the
+              # diagnosis line. --abort restores a started merge; --merge is the
+              # fallback that also cleans the index when no MERGE_HEAD was
+              # written (e.g. an untracked file blocked the merge).
+              git merge --abort || git reset --merge || true
+              echo "::error::master moved during the sync and the reconcile merge conflicted; manual resolution required"
+              exit 1
+            fi
+            if git push origin master; then
+              exit 0
+            fi
+          done
+          echo "::error::push to master kept being rejected after 3 reconcile attempts"
+          exit 1
 
       - name: Open failure issue (catch-all)
         # The conflict and guardrail paths each fail the job on purpose and open
