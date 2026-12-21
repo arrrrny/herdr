@@ -279,7 +279,11 @@ jobs:
             fi
             echo "master moved during the sync; integrating origin/master (attempt $attempt)"
             if ! git merge --no-edit origin/master; then
-              git merge --abort
+              # Under `bash -e` a failing abort would kill the step before the
+              # diagnosis line. --abort restores a started merge; --merge is the
+              # fallback that also cleans the index when no MERGE_HEAD was
+              # written (e.g. an untracked file blocked the merge).
+              git merge --abort || git reset --merge || true
               echo "::error::master moved during the sync and the reconcile merge conflicted; manual resolution required"
               exit 1
             fi
