@@ -3198,3 +3198,87 @@ fn activate_endpoint_control_schedules_the_endpoint_switch_for_a_live_shell() {
         }) if endpoint_id == remote && pane_id == "pane_1"
     ));
 }
+
+#[test]
+fn clicking_a_machine_does_not_autoscroll_the_sidebar() {
+    let (mut state, remote_id) = state_with_remote();
+    let template = snapshot().workspaces[0].clone();
+
+    let mut local = snapshot();
+    local.workspaces = (1..=2)
+        .map(|number| ClientShellWorkspace {
+            workspace_id: format!("ws_{number}"),
+            number,
+            label: format!("local-{number}"),
+            focused: number == 1,
+            ..template.clone()
+        })
+        .collect();
+    state.set_snapshot(Box::new(local));
+
+    // Remote is the last endpoint. Each workspace gets a unique branch so it
+    // renders as its own row; ws_114 is the final row in the list.
+    let mut remote = snapshot();
+    remote.boot_id = "remote-boot".into();
+    remote.workspaces = (101..=114)
+        .map(|number| ClientShellWorkspace {
+            workspace_id: format!("ws_{number}"),
+            number,
+            label: format!("remote-{number}"),
+            focused: number == 101,
+            branch: Some(format!("task-{number}")),
+            ..template.clone()
+        })
+        .collect();
+    state.set_endpoint_snapshot(&remote_id, Box::new(remote.clone()));
+
+    state.sidebar_collapsed = false;
+    state.compose(100, 18).expect("expanded sidebar settles");
+    state.workspace_scroll = 0;
+    state.compose(100, 18).expect("parked sidebar");
+    let before = state.workspace_scroll;
+    assert_eq!(before, 0, "sidebar parked near the top");
+
+    let remote_hit = state
+        .hits
+        .machines
+        .iter()
+        .find(|hit| hit.endpoint_id == remote_id)
+        .expect("remote machine row")
+        .rect;
+    let mut outcome = ClientShellInput::default();
+    state.handle_mouse(
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: remote_hit.x,
+            row: remote_hit.y,
+            modifiers: KeyModifiers::empty(),
+        },
+        &mut outcome,
+    );
+    assert!(
+        matches!(
+            outcome.actions.as_slice(),
+            [ClientShellAction::ActivateEndpoint { endpoint_id, .. }] if endpoint_id == &remote_id
+        ),
+        "clicking the remote machine should activate it"
+    );
+
+    // Activate the remote, then deliver a snapshot focused on its last workspace
+    // (ws_114, the final row). The buggy sidebar reveals that focus change by
+    // scrolling to the bottom; the fixed sidebar must keep the parked position.
+    assert!(state.activate_endpoint_projection(&remote_id));
+    let mut update = remote.clone();
+    update.revision += 1;
+    update.focused_workspace_id = Some("ws_114".into());
+    for workspace in &mut update.workspaces {
+        workspace.focused = workspace.workspace_id == "ws_114";
+    }
+    state.set_snapshot(Box::new(update));
+
+    state.compose(100, 18).expect("sidebar after activation");
+    assert_eq!(
+        state.workspace_scroll, before,
+        "clicking a machine must not auto-scroll the sidebar"
+    );
+}

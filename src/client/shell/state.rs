@@ -911,6 +911,11 @@ pub(crate) struct ClientShellState {
     pub(super) navigate_workspace_id: Option<WorkspaceNavigationTarget>,
     pub(super) pending_workspace_highlight: Option<PendingWorkspaceHighlight>,
     pub(super) reveal_navigation_workspace: bool,
+    /// Endpoint activated by a sidebar mouse click. While set, the sidebar must
+    /// not auto-scroll to reveal that endpoint's focused workspace — the user
+    /// clicked it and is already looking at it. Keyboard navigation has no such
+    /// flag and keeps its reveal.
+    pub(super) mouse_sidebar_activation: Option<ClientEndpointId>,
     pub(super) overlay: Option<ClientShellOverlay>,
     pub(super) previous_pane_id: Option<String>,
     pub(super) pane_mouse_gesture: Option<ClientPaneMouseGesture>,
@@ -1087,6 +1092,7 @@ impl ClientShellState {
             navigate_workspace_id: None,
             pending_workspace_highlight: None,
             reveal_navigation_workspace: false,
+            mouse_sidebar_activation: None,
             overlay,
             previous_pane_id: None,
             pane_mouse_gesture: None,

@@ -25,6 +25,9 @@ pub(super) fn render_collapsed(
     let mut total_rows = 0usize;
     let mut selected_row = None;
     let reveal = std::mem::take(state.reveal_navigation_workspace);
+    if state.mouse_sidebar_activation.as_ref() == Some(state.active_endpoint_id) {
+        *state.mouse_sidebar_activation = None;
+    }
     for endpoint in state.endpoints {
         total_rows += 1;
         if state.collapsed_endpoints.contains(&endpoint.endpoint_id) {
@@ -350,7 +353,16 @@ pub(super) fn render_expanded(
         .collect::<Vec<_>>();
     let reveal_navigation = !body.is_empty() && std::mem::take(state.reveal_navigation_workspace);
     let reveal_focus = !body.is_empty() && std::mem::take(state.reveal_focused_workspace);
-    if reveal_navigation || reveal_focus {
+    let mouse_activation =
+        state.mouse_sidebar_activation.as_ref() == Some(state.active_endpoint_id);
+    if mouse_activation {
+        // The active endpoint was activated by a mouse click on its machine row:
+        // don't scroll the sidebar to reveal its focused workspace. Keyboard
+        // navigation has no such flag and keeps its reveal.
+        *state.mouse_sidebar_activation = None;
+    }
+    let reveal_focus_allowed = reveal_focus && !mouse_activation;
+    if reveal_navigation || reveal_focus_allowed {
         let selected_row = rows.iter().position(|row| match row {
             Row::Workspace { endpoint, entry } => {
                 let endpoint = &state.endpoints[*endpoint];

@@ -71,6 +71,9 @@ impl ClientShellState {
                 self.activate_endpoint(endpoint_id, outcome);
             }
         } else if endpoint_id.is_local() || self.endpoint_is_online(&endpoint_id) {
+            // Activating a machine by mouse click: remember it so the sidebar
+            // doesn't auto-scroll to reveal its focused workspace.
+            self.mouse_sidebar_activation = Some(endpoint_id.clone());
             outcome.actions.push(ClientShellAction::ActivateEndpoint {
                 endpoint_id,
                 target: None,

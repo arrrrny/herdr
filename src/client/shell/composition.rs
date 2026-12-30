@@ -75,6 +75,7 @@ impl ClientShellState {
                 .filter(|_| valid_navigation_target)
                 .or_else(|| pending_workspace_highlight.map(|pending| &pending.target)),
             reveal_navigation_workspace: &mut self.reveal_navigation_workspace,
+            mouse_sidebar_activation: &mut self.mouse_sidebar_activation,
             dragged_workspace_id: None,
             workspace_drop_indicator_row: None,
         };
@@ -231,6 +232,7 @@ impl ClientShellState {
                     .filter(|_| valid_navigation_target)
                     .or_else(|| pending_workspace_highlight.map(|pending| &pending.target)),
                 reveal_navigation_workspace: &mut self.reveal_navigation_workspace,
+                mouse_sidebar_activation: &mut self.mouse_sidebar_activation,
                 dragged_workspace_id,
                 workspace_drop_indicator_row,
             },
