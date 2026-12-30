@@ -248,6 +248,7 @@ pub(super) struct ShellRenderState<'a> {
     pub(super) tab_drag_insert_index: Option<usize>,
     pub(super) selected_workspace_id: Option<&'a WorkspaceNavigationTarget>,
     pub(super) reveal_navigation_workspace: &'a mut bool,
+    pub(super) mouse_sidebar_activation: &'a mut Option<ClientEndpointId>,
     pub(super) dragged_workspace_id: Option<&'a str>,
     pub(super) workspace_drop_indicator_row: Option<u16>,
 }
